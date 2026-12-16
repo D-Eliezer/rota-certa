@@ -20,7 +20,7 @@ function muda(fn,msg,reo){const r=R();if(!r)return;const antes=JSON.stringify(r)
 const TO=$('#toast');let tt;function avisa(m,des){const t=TO;t.innerHTML=`<span>${esc(m)}</span>`+(des?'<button>Desfazer</button>':'');t.hidden=false;
   const alvo=$('#dg').open?$('#dg'):document.body;alvo.append(t);if(des)t.lastChild.onclick=()=>{t.hidden=true;des()};clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,des?7000:4500)}
 function nova(nome,extra){const a=vivas('rotas').sort((x,y)=>y.upd-x.upd)[0];
-  const r={id:uid(),nome,data:hoje(),saida:agora(),vel:a?.vel||65,min:a?.min||8,volta:false,ini:a?.ini&&!a.ex?a.ini:null,ps:[],...extra};S.atual=r.id;lset('rc.atual',r.id);grava('rotas',r);return r}
+  const r={id:uid(),nome,data:hoje(),saida:agora(),vel:a?.vel||65,min:a?.min||8,volta:false,ini:a?.ini&&!a.ex&&!a.ini.gps?a.ini:null,ps:[],...extra};S.atual=r.id;lset('rc.atual',r.id);grava('rotas',r);return r}
 
 /* ---------- mapa: cidades, estradas, distâncias ---------- */
 let CID=[],NOS=[],EST=[],ADJ=null,pronto=false;const porNome=new Map();
@@ -223,13 +223,17 @@ function locais(){const l=vivas('lugares').sort((a,b)=>titulo(a).localeCompare(t
   janela('Endereços guardados',`<input id="lq" placeholder="Buscar" aria-label="Buscar endereço guardado"><div id="lr"></div><button data-a="novolugar">Guardar um endereço novo</button>`,{edl(b){form(S.lugares[b.dataset.i],false,true)},novolugar(){form(vazia(),false,true)}});
   const f=()=>{const k=norm(V('lq').value);V('lr').innerHTML=l.filter(x=>norm(titulo(x)+' '+linha(x)).includes(k)).map(x=>`<button class="it" data-a="edl" data-i="${esc(x.id)}">${ic('pin')}<span><b>${esc(titulo(x))}</b><small>${esc(sub(x))}${x.ok?'':', local não confirmado'}</small></span></button>`).join('')||'<p class="mut">Nenhum endereço aqui ainda. Ao adicionar uma parada com nome ou rua, ela fica guardada.</p>'};V('lq').oninput=f;f()}
 
-function dadosRota(nv){const r=nv?null:R(),b=r||{},a=vivas('rotas').sort((x,y)=>y.upd-x.upd)[0];let ini=r?r.ini:a&&!a.ex?a.ini:null;
+function dadosRota(nv){const r=nv?null:R(),b=r||{},a=vivas('rotas').sort((x,y)=>y.upd-x.upd)[0];let ini=r?r.ini:a&&!a.ex&&!a.ini?.gps?a.ini:null;
   const d=new Date,dia=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'][d.getDay()];
   janela(nv?'Criar rota':'Dados da rota',`<label>Nome da rota<input id="r-nome" value="${esc(r?b.nome:`${dia} ${p2(d.getDate())}/${p2(d.getMonth()+1)}`)}"></label>
-<label>De onde você sai<input id="r-ini" value="${esc(ini?.txt||'')}" placeholder="Cidade, endereço guardado ou coordenadas" autocomplete="off"></label><div id="r-sug"></div>
+<label>De onde você sai<input id="r-ini" value="${esc(ini?.txt||'')}" placeholder="Cidade ou endereço guardado" autocomplete="off"></label><div id="r-sug"></div><button data-a="daqui" id="r-gps">${ic('gps')}Usar minha localização atual</button>
 <div class="g2"><label>Dia<input id="r-data" type="date" value="${esc(b.data||hoje())}"></label><label>Hora de saída<input id="r-saida" type="time" value="${esc(b.saida||agora())}"></label></div>
 <div class="g2"><label>Velocidade na estrada (km/h)<input id="r-vel" type="number" min="20" max="120" value="${esc(b.vel||a?.vel||65)}"></label><label>Minutos por parada<input id="r-min" type="number" min="0" max="240" value="${esc(b.min??a?.min??8)}"></label></div>
 <label class="ck"><input type="checkbox" id="r-volta"${b.volta?' checked':''}>Voltar ao ponto de partida no fim</label><label class="ck"><input type="checkbox" id="r-auto"${b.auto===false?'':' checked'}>Reorganizar sozinho quando eu mudar as paradas</label><button class="pri" data-a="ok">${nv?'Criar rota':'Salvar'}</button>`,{
+   daqui(b){if(!navigator.geolocation){avisa('Este navegador não tem GPS.');return}const volta=()=>{b.disabled=false;b.innerHTML=ic('gps')+'Usar minha localização atual'};b.disabled=true;b.textContent='Procurando sua localização…';
+     navigator.geolocation.getCurrentPosition(g=>{if(!b.isConnected)return;volta();const c=g.coords,q={lat:+c.latitude.toFixed(6),lng:+c.longitude.toFixed(6)},l=CID.length?situa({...vazia(),...q,ok:true}):{cidade:'',uf:''},d=new Date;
+       ini={...q,uf:l.uf,gps:true,txt:`${l.cidade?l.cidade+' - '+l.uf:'Minha localização'} (GPS ${p2(d.getDate())}/${p2(d.getMonth()+1)} às ${agora()})`};V('r-ini').value=ini.txt;V('r-sug').innerHTML='';if(c.accuracy>500)avisa(`Sinal fraco: a posição pode estar errada em até ${fkm(c.accuracy/1000)} km`)},
+      e=>{if(!b.isConnected)return;volta();avisa(e.code===1?'Localização bloqueada. Permita a localização para este site no navegador.':'Não achei o GPS. Veja se a localização do celular está ligada e tente de novo.')},{enableHighAccuracy:true,maximumAge:10000,timeout:20000})},
    si(x){ini={txt:x.dataset.t,lat:+x.dataset.y,lng:+x.dataset.x,uf:x.dataset.u};V('r-ini').value=ini.txt;V('r-sug').innerHTML=''},
    ok(){const t=V('r-ini').value.trim();if(!t)ini=null;else if(!ini||ini.txt!==t){const e=entende(t);if(!tem(e)){avisa('Não reconheci o ponto de saída. Escolha uma cidade da lista.');return}ini={txt:t,lat:e.lat,lng:e.lng,uf:e.uf}}
      const v={nome:V('r-nome').value.trim()||'Rota',data:V('r-data').value||hoje(),saida:V('r-saida').value||agora(),vel:Math.min(120,Math.max(20,+V('r-vel').value||65)),min:Math.max(0,+V('r-min').value||0),volta:V('r-volta').checked,auto:V('r-auto').checked,ini};
