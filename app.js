@@ -10,8 +10,10 @@ const fkm=k=>k<10?k.toFixed(1).replace('.',','):Math.round(k).toLocaleString('pt
 
 /* ---------- dados guardados: aparelho primeiro, nuvem em seguida ---------- */
 const S={rotas:{},lugares:{},atual:null,sel:null};
-const lget=k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}},lset=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{avisa('O celular está sem espaço para salvar. Guarde uma cópia e apague rotas antigas.')}};
-S.rotas=lget('rc.rotas')||{};S.lugares=lget('rc.lugares')||{};S.atual=lget('rc.atual');
+const lget=k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}},MES=2592e6,disco=(k,v)=>{if(!v||typeof v!=='object'||!v.gid)return v;const{end,bairro,cep,cidade,uf,cepi,rua,gok,gn,txt,...o}=v;if(o.nome&&o.nome===gn)o.nome='';return o},
+  arruma=p=>{if(!p)return p;if(p.gid){if('st'in p||'nome'in p||'ok'in p){for(const k of['nome','end','bairro','cep','cidade','uf','tel','obs'])p[k]??=''}else p.txt??=p.gq||'Ponto de saída';p.gok=false;if(Date.now()-(p.gt||0)>MES){p.lat=p.lng=null}}if(p.rua?.gt&&Date.now()-p.rua.gt>MES){delete p.rua;if(!p.ok)p.lat=p.lng=null}return p},
+  lset=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v,disco))}catch{avisa('O celular está sem espaço para salvar. Guarde uma cópia e apague rotas antigas.')}};
+S.rotas=lget('rc.rotas')||{};S.lugares=lget('rc.lugares')||{};S.atual=lget('rc.atual');const arrumaTudo=()=>{for(const r of Object.values(S.rotas)){arruma(r.ini);r.ps?.forEach(arruma)}Object.values(S.lugares).forEach(arruma)};arrumaTudo();
 function grava(t,o){o.upd=Math.max(Date.now(),(o.upd||0)+1);S[t][o.id]=o;lset('rc.'+t,S[t])}
 const vivas=t=>Object.values(S[t]).filter(o=>!o.del);
 const R=()=>{const r=S.rotas[S.atual];return r&&!r.del?r:null};
@@ -29,8 +31,9 @@ async function carrega(){
   try{const[c,n,e]=await Promise.all(['cidades','nos','estradas'].map(f=>fetch(f+'.json').then(r=>{if(!r.ok)throw 0;return r.json()})));
     CID=c.map(([nome,uf,lat,lng,cap])=>({nome,uf,lat,lng,cap,k:norm(nome)}));for(const x of CID){const l=porNome.get(x.k);l?l.push(x):porNome.set(x.k,[x])}
     NOS=n;EST=e;ADJ=n.map(()=>[]);e.forEach((s,i)=>{ADJ[s[0]].push(s[1],s[2],i);ADJ[s[1]].push(s[0],s[2],i)});
-    pronto=true;pinta(true)
+    cidadesG();pronto=true;pinta(true)
   }catch(x){avisa('Não carregou tudo. Verifique a internet e recarregue.')}}
+const cidadesG=()=>{for(const l of[...Object.values(S.rotas).flatMap(r=>r.ps||[]),...Object.values(S.lugares)])if(l.gid?!l.cidade&&tem(l):!l.ok&&!tem(l)&&l.cidade)situa(l)};
 const snaps=new Map(),djs=new Map();
 function snap(p){const k=p.lat+','+p.lng;let s=snaps.get(k);if(!s){let b=1e9,j=0;const c=Math.cos(p.lat*rad);for(let i=0;i<NOS.length;i++){const d=((NOS[i][0]-p.lng)*c)**2+(NOS[i][1]-p.lat)**2;if(d<b){b=d;j=i}}s=[j,hav(p,{lat:NOS[j][1],lng:NOS[j][0]})];snaps.set(k,s)}return s}
 function dij(o){let r=djs.get(o);if(r)return r;const D=new Float64Array(NOS.length).fill(1e9),P=new Int32Array(NOS.length).fill(-1),H=[[0,o]];D[o]=0;
@@ -106,7 +109,7 @@ function situa(p){/* preenche coordenada pela cidade, ou cidade pela coordenada 
   const g=guardado(p);if(g&&tem(g)&&g.ok&&mesmoEnd(g,p)){p.lat=g.lat;p.lng=g.lng;p.ok=true;return p}
   if(p.rua&&p.rua.k===ke(p)){p.lat=p.rua.lat;p.lng=p.rua.lng;p.ok=false;return p}
   const c=p.cidade&&cidade(p.cidade,p.uf);if(c){p.lat=c.lat;p.lng=c.lng;p.cidade=c.nome;p.uf=c.uf}else{p.lat=p.lng=null}p.ok=false;return p}
-const ke=p=>norm(p.end)+'|'+norm(p.cidade),mesmoEnd=(a,b)=>norm(a.end)&&ke(a)===ke(b);
+const ke=p=>norm(p.end)+'|'+norm(p.cidade),mesmoEnd=(a,b)=>a.gid&&a.gid===b.gid||norm(a.end)&&ke(a)===ke(b);
 const guardado=p=>{const l=vivas('lugares');return l.find(x=>mesmoEnd(x,p)&&norm(x.nome)===norm(p.nome))||l.find(x=>mesmoEnd(x,p))||(norm(p.nome)&&l.find(x=>norm(x.nome)===norm(p.nome)&&norm(x.cidade)===norm(p.cidade)))||null};
 function problemas(p,r){const o=[];
   if(!tem(p))o.push('Cidade não reconhecida');else if(!p.ok)o.push(p.rua?.k===ke(p)?'Achado pelo mapa, confirme se é aqui':'Só a cidade está no mapa, o local exato não foi confirmado');
@@ -117,11 +120,11 @@ function problemas(p,r){const o=[];
   const g=norm(p.nome)&&vivas('lugares').filter(x=>norm(x.nome)===norm(p.nome));if(g&&g.length&&p.end&&!g.some(x=>mesmoEnd(x,p)))o.push(`Diferente do endereço guardado para ${p.nome}: ${linha(g[0])}`);
   return o}
 const linha=p=>[p.end,p.bairro,p.cidade&&p.cidade+(p.uf?' - '+p.uf:''),p.cep].filter(Boolean).join(', ');
-const titulo=p=>p.nome||p.end||p.cidade||'Parada sem endereço';
-const sub=p=>{const l=p.nome?linha(p):p.end?[p.bairro,p.cidade&&p.cidade+(p.uf?' - '+p.uf:''),p.cep].filter(Boolean).join(', '):[p.uf,p.cep].filter(Boolean).join(', ');return l};
+const titulo=p=>p.nome||p.end||p.gq||p.cidade||'Parada sem endereço';
+const sub=p=>{if(p.gid&&!p.nome&&!p.end)return p.cidade?p.cidade+' - '+p.uf:'';const l=p.nome?linha(p):p.end?[p.bairro,p.cidade&&p.cidade+(p.uf?' - '+p.uf:''),p.cep].filter(Boolean).join(', '):[p.uf,p.cep].filter(Boolean).join(', ');return l};
 const texto=p=>encodeURIComponent(linha({...p})+', Brasil');
 const exato=p=>tem(p)&&p.ok&&!p.centro;
-const gmaps=p=>'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination='+(exato(p)?p.lat+','+p.lng:texto(p));
+const gmaps=p=>'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination='+(exato(p)?p.lat+','+p.lng:texto(p))+(p.gid?'&destination_place_id='+encodeURIComponent(p.gid):'');
 const gbusca=p=>'https://www.google.com/maps/search/?api=1&query='+texto(p);
 const waze=p=>'https://waze.com/ul?navigate=yes&'+(exato(p)?`ll=${p.lat},${p.lng}`:'q='+texto(p));
 const zap=p=>{let d=String(p.tel||'').replace(/\D/g,'');if(d.length<10)return'';if(d.length<12)d='55'+d;return`https://wa.me/${d}?text=`+encodeURIComponent(`Olá${p.nome?', '+p.nome:''}! Sou o entregador e estou a caminho com sua encomenda.`)};
@@ -141,13 +144,13 @@ function pinta(enquadra){const r=R(),c=$('#conteudo');$('#nome span').textConten
   if(!r.ps.length)h+=`<div class="vz"><h2>Coloque a primeira parada</h2><p>Digite uma cidade ou endereço completo, fotografe a etiqueta no Leitor ou cole várias de uma vez em Lista.</p></div>`;
   h+='<ol class="p">'+r.ps.map((p,i)=>{const e=p.st==='p'?problemas(p,r):[];return`<li id="p-${esc(p.id)}" class="${p.st==='e'?'f':p.st==='f'?'x':p===at?'at':''}"><div class="n"><b>${i+1}</b><span>${hora(k.it[i].t,r)}</span></div><button class="c" data-a="parada" data-i="${esc(p.id)}"><b>${esc(titulo(p))}</b><small>${esc(sub(p))}</small>${p.st==='e'?'<small>Entregue</small>':p.st==='f'?`<small class="w">Não entregue: ${esc(p.motivo)}</small>`:e.map(x=>`<small class="w">${esc(x)}</small>`).join('')}${p.st!=='p'?'':p.fix?`<small>${p.fix==='p'?'Primeira':p.fix==='u'?'Última':'Número'}, escolhida por você</small>`.replace('Número, escolhida','Número escolhido'):p.prio?'<small>Urgente</small>':''}</button></li>`}).join('')+'</ol>';
   if(r.ps.length){const e=r.ps.filter(p=>p.st==='e').length,f=r.ps.filter(p=>p.st==='f').length;h+=at?(pd.length>2?'<button id="fim" class="pri" data-a="otimizar">Otimizar ordem das paradas</button>':''):`<div class="vz"><h2>Rota concluída</h2><p>${e} ${e===1?'entregue':'entregues'}, ${f} não ${f===1?'entregue':'entregues'}, cerca de ${fkm(k.km)} km.</p><div class="col">${f?'<button class="pri" data-a="refazer">Criar rota com as não entregues</button>':''}<button data-a="criar">Criar outra rota</button></div></div>`}
-  c.innerHTML=h;linhas=null;if(enquadra)enq();desenha();agenda()}
+  c.innerHTML=h;linhas=null;if(enquadra)enq();desenha();agenda();if(GM)hidrata([r.ini,...r.ps.filter(p=>p.st==='p').slice(0,12)])}
 
 /* ---------- janelas ---------- */
 const dg=$('#dg');let acoes={};
-function janela(t,h,ac={}){dg.classList.remove('alto');mini?.remove();mini=null;acoes=ac;dg.innerHTML=`<div class="hd"><h2>${esc(t)}</h2><button class="ic" data-a="fecha" aria-label="Fechar">${ic('x')}</button></div><div class="bd">${h}</div>`;if(!dg.open)dg.showModal();if(!TO.hidden)dg.append(TO);dg.scrollTop=0}
+function janela(t,h,ac={}){dg.classList.remove('alto');mini?.acaba();mini=null;acoes=ac;dg.innerHTML=`<div class="hd"><h2>${esc(t)}</h2><button class="ic" data-a="fecha" aria-label="Fechar">${ic('x')}</button></div><div class="bd">${h}</div>`;if(!dg.open)dg.showModal();if(!TO.hidden)dg.append(TO);dg.scrollTop=0}
 const fecha=()=>{if(dg.open)dg.close()};
-dg.addEventListener('close',()=>{mini?.remove();mini=null;if(dg.contains(TO))document.body.append(TO)});
+dg.addEventListener('close',()=>{mini?.acaba();mini=null;if(dg.contains(TO))document.body.append(TO)});
 dg.addEventListener('click',e=>{if(e.target===dg)fecha()});
 const V=id=>dg.querySelector('#'+id);
 const acha=id=>R()?.ps.find(p=>p.id===id);
@@ -157,7 +160,7 @@ function adicionar(){TO.hidden=true;janela('Adicionar parada',`<input id="q" typ
     web(b){escolhe(web[+b.dataset.i],V('q').value)},
     async mais(){const t=V('q').value.trim(),b=V('qw');b.innerHTML='<p class="mut">Procurando…</p>';try{web=await procuraMais(t)}catch{web=[]}if(V('q')?.value.trim()===t)mostraWeb(true)}});
   dg.classList.add('alto');let web=[],tp,vez=0;
-  const mostraWeb=fim=>{V('qw').innerHTML=web.map((x,i)=>`<button class="it" data-a="web" data-i="${i}">${ic('pin')}<span><b>${esc(x.tit)}</b><small>${esc(x.sub())}</small></span></button>`).join('')||(fim?'<p class="mut" style="padding:8px 0">Não encontrei no mapa gratuito. Procure no Google Maps, copie as coordenadas e cole aqui.</p>':'')};
+  const mostraWeb=fim=>{V('qw').innerHTML=web.map((x,i)=>`<button class="it" data-a="web" data-i="${i}">${ic('pin')}<span><b>${esc(x.tit)}</b><small>${esc(x.sub())}</small></span></button>`).join('')||(fim?'<p class="mut" style="padding:8px 0">Não encontrei no mapa gratuito. Procure no Google Maps, copie as coordenadas e cole aqui.</p>':'');if(web.length&&fonte)V('qw').insertAdjacentHTML('beforeend',fonte==='g'?'<p translate="no" style="text-align:right;font-size:14px;padding-top:6px">Google Maps</p>':`<p class="mut" style="text-align:right;font-size:13px;padding-top:6px">${GM?'O Google não respondeu. ':''}© OpenStreetMap</p>`)};
   const f=()=>{const t=V('q').value.trim(),k=norm(t),n=++vez;clearTimeout(tp);web=[];
     const lg=vivas('lugares').filter(l=>!k||norm(titulo(l)+' '+linha(l)).includes(k)).sort((a,b)=>b.upd-a.upd).slice(0,k?3:8);let h=lg.map(l=>`<button class="it" data-a="dolugar" data-i="${esc(l.id)}">${ic('casa')}<span><b>${esc(titulo(l))}</b><small>${esc(sub(l))}</small></span></button>`).join('');
     if(k.length>1){const u=ufPadrao();h+=CID.filter(c=>c.k.startsWith(k)).sort((x,y)=>(y.uf===u)-(x.uf===u)||x.k.length-y.k.length).slice(0,3).map(c=>`<button class="it" data-a="dacidade" data-n="${esc(c.nome)}" data-u="${c.uf}">${ic('pin')}<span><b>${esc(c.nome)}</b><small>${c.uf}, centro da cidade</small></span></button>`).join('')}
@@ -165,13 +168,14 @@ function adicionar(){TO.hidden=true;janela('Adicionar parada',`<input id="q" typ
     const g=coord(t),busca=k.length>2&&!g;V('qw').innerHTML=busca?`<p class="mut" style="padding:8px 0">${navigator.onLine?'Procurando…':'Sem internet para pesquisar.'}</p>`:'';
     V('ql').innerHTML=t?`<button class="it" data-a="livre">${ic('plus')}<span><b>Usar “${esc(t)}”</b><small>Preencher os dados eu mesmo</small></span></button>${busca?`<div class="g2" style="margin-top:12px"><button data-a="mais">Procurar melhor</button>${lk('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(t),'Ver no Google')}</div>`:''}`:'';
     if(busca&&navigator.onLine)tp=setTimeout(async()=>{let l=null;try{l=await procura(t)}catch{}if(n!==vez||!V('qw'))return;if(!l){V('qw').innerHTML='<p class="mut" style="padding:8px 0">A busca não respondeu. Toque em Procurar melhor.</p>';return}web=l;mostraWeb(true);
-      for(const x of l.slice(0,4)){if(x.cep&&!/000$/.test(x.cep))continue;await espera(250);if(n!==vez||!V('qw'))return;if(await achaCep(x)&&n===vez&&V('qw')){const e=V('qw').querySelector(`[data-i="${l.indexOf(x)}"] small`);if(e)e.textContent=x.sub()}}},400)};
+      for(const x of l.slice(0,4)){if(x.pred||x.cep&&!/000$/.test(x.cep))continue;await espera(250);if(n!==vez||!V('qw'))return;if(await achaCep(x)&&n===vez&&V('qw')){const e=V('qw').querySelector(`[data-i="${l.indexOf(x)}"] small`);if(e)e.textContent=x.sub()}}},400)};
   V('q').oninput=f;V('q').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(coord(V('q').value))form(entende(V('q').value),true);else V('q').blur()}};f();V('q').focus()}
-async function escolhe(x,q){const p=vazia(),num=/(?:^|[\s,])(\d{1,5})(?=$|[\s,])/.exec(String(q).replace(/\b\d{5}-?\d{3}\b/g,'').replace(/^\s*\d+/,''));
+async function escolhe(x,q){if(x.pred){if(x.indo)return;x.indo=true;TO.hidden=true;try{await detalhaG(x)}catch{avisa('O Google não mandou esse endereço agora. Tente de novo.');return}finally{x.indo=false}if(!V('q'))return;if(x.cid&&x.cidade){const c=cidade(x.cidade,x.uf);if(c){G.dacidade({dataset:{n:c.nome,u:c.uf}});return}}if(x.via)x.num=''}
+  const p=vazia(),num=/(?:^|[\s,])(\d{1,5})(?=$|[\s,])/.exec(String(q).replace(/\b\d{5}-?\d{3}\b/g,'').replace(/^\s*\d+/,''));
   Object.assign(p,{nome:x.emp?x.tit:'',end:x.rua+(x.num?', '+x.num:x.rua&&num&&!norm(x.rua).split(' ').includes(num[1])&&!x.emp?', '+num[1]:''),bairro:x.bairro,cidade:x.cidade,uf:x.uf,cep:x.cep});
   if(!tem(x)){form(situa(p),true);return}
-  if(x.emp||x.num){Object.assign(p,{lat:x.lat,lng:x.lng,ok:true});const g=vivas('lugares').find(y=>norm(y.nome)===norm(p.nome)&&mesmoEnd(y,p)),{st,hr,motivo,prio,vol,...l}=p;grava('lugares',{...l,tel:g?.tel||'',obs:g?.obs||'',id:g?.id||uid(),upd:g?.upd||0});p.tel=g?.tel||'';p.obs=g?.obs||'';fecha();poe([p],titulo(p)+' adicionada');return}
-  p.rua={lat:x.lat,lng:x.lng,k:ke(p)};form(situa(p),true)}
+  if(x.emp||x.num){Object.assign(p,{lat:x.lat,lng:x.lng,ok:true});if(x.gid)Object.assign(p,{gid:x.gid,gq:String(q).trim(),gt:Date.now(),gok:true,gemp:!!x.emp,gn:x.tit});const g=vivas('lugares').find(y=>p.gid&&y.gid===p.gid||norm(y.nome)===norm(p.nome)&&mesmoEnd(y,p)),{st,hr,motivo,prio,vol,...l}=p;grava('lugares',{...l,tel:g?.tel||'',obs:g?.obs||'',id:g?.id||uid(),upd:g?.upd||0});p.tel=g?.tel||'';p.obs=g?.obs||'';fecha();poe([p],titulo(p)+' adicionada');return}
+  p.rua={lat:x.lat,lng:x.lng,k:ke(p),gt:x.gid?Date.now():0};form(situa(p),true)}
 function poe(ps,msg){muda(r=>{r.ps.push(...ps)},msg,true);enq();desenha()}
 
 let mini=null;
@@ -189,22 +193,23 @@ ${lugar?'':`<label class="ck"><input type="checkbox" id="f-prio"${p.prio?' check
      if(V('f-guarda').checked&&(q.nome||q.end)){const g=vivas('lugares').find(x=>norm(x.nome)===norm(q.nome)&&mesmoEnd(x,q));grava('lugares',limpo(q,g?.id||uid()))}
      fecha();if(novo)poe([q],'Parada adicionada');else muda(r=>{r.ps=r.ps.map(x=>x.id===q.id?q:x)},'Parada atualizada',true)},
    apagalugar(){const l=S.lugares[p.id];l.del=true;grava('lugares',l);locais();avisa('Endereço apagado',()=>{delete l.del;grava('lugares',l);locais()})},
-   aquimapa(){const c=mini.getCenter();usa(c)},
+   aquimapa(){const c=mini.centro();usa(c)},
    async acha(){const q=le(true);if(!q.end&&!q.bairro&&!q.cidade){avisa('Preencha a rua e a cidade primeiro.');return}V('f-res').innerHTML='<p>Buscando…</p>';let l;try{l=await geo(q)}catch{l=null}const b=V('f-res');if(!b)return;
      if(!l){b.innerHTML='<p>Sem conexão com a busca. Arraste o mapa para marcar.</p>';return}if(!l.length){b.innerHTML='<p>O mapa não conhece esse endereço. Arraste até o ponto certo.</p>';return}
-     b.innerHTML=l.map((x,i)=>`<button class="it" data-a="vai" data-y="${x.lat}" data-x="${x.lng}">${ic('pin')}<span>${esc(x.txt)}</span></button>`).join('');mini.setView([l[0].lat,l[0].lng],17)},
-   vai(b){mini.setView([+b.dataset.y,+b.dataset.x],17)},
-   estou(){navigator.geolocation?.getCurrentPosition(g=>{if(g.coords.accuracy>150)avisa('GPS impreciso agora. Confira o ponto no mapa.');mini?.setView([g.coords.latitude,g.coords.longitude],18)},()=>avisa('Libere a localização para este site no navegador.'),{enableHighAccuracy:true,timeout:15000})},
+     b.innerHTML=l.map((x,i)=>`<button class="it" data-a="vai" data-y="${x.lat}" data-x="${x.lng}">${ic('pin')}<span>${esc(x.txt)}</span></button>`).join('');mini.ver(l[0].lat,l[0].lng,17)},
+   vai(b){mini.ver(+b.dataset.y,+b.dataset.x,17)},
+   estou(){navigator.geolocation?.getCurrentPosition(g=>{if(g.coords.accuracy>150)avisa('GPS impreciso agora. Confira o ponto no mapa.');mini?.ver(g.coords.latitude,g.coords.longitude,18)},()=>avisa('Libere a localização para este site no navegador.'),{enableHighAccuracy:true,timeout:15000})},
    tirapt(){pt=null;centro=false;loc()},
    centro(){const q=le(true),c=cidade(q.cidade,q.uf);if(!c){avisa('Escolha uma cidade da lista primeiro.');return}pt={lat:c.lat,lng:c.lng};centro=true;loc()}});
   const limpo=(q,id)=>{const{st,hr,motivo,prio,vol,...l}=q;return{...l,id,upd:S.lugares[id]?.upd||0}};
   const le=cru=>{const q={...p};for(const k of['nome','end','bairro','cep','cidade','uf','tel','obs'])q[k]=V('f-'+k).value.trim();if(!lugar){q.vol=Math.max(1,+V('f-vol').value||1);q.prio=V('f-prio').checked}
     q.centro=centro;if(pt)Object.assign(q,pt,{ok:true});else{q.ok=false;q.lat=q.lng=null}
+    if(!cru&&p.gid){const mud=ke(q)!==ke(p),pto=q.lat!==p.lat||q.lng!==p.lng;if(mud||pto){for(const k of['gid','gq','gt','gok','gemp','gn'])delete q[k];if(mud&&!pto){q.ok=false;q.lat=q.lng=null}}}
     if(!cru)situa(q);return q};
   const loc=()=>{const q=le(true);const b=V('f-loc');b.className='cx'+(pt?'':' w');
     if(pt){const e=problemas({...q,...pt,ok:true},null);b.innerHTML=`<p><b>${centro?'Vai até o centro da cidade':'Local exato confirmado'}</b>${centro?'':'<br>'+pt.lat+', '+pt.lng}</p>${e.map(x=>`<p style="color:var(--warn)">${esc(x)}</p>`).join('')}<button data-a="tirapt">Trocar local</button>`}
     else{const l=le();b.innerHTML=`<p><b>Confirme o local exato</b><br>Arraste o mapa até a marca ficar no lugar certo e confirme.</p><div style="position:relative"><div id="mini"></div><svg class="i" style="position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-39px 0 0 -22px;z-index:1;pointer-events:none;color:#15201b;fill:#ffd21f"><use href="#i-pin"/></svg></div><button class="pri" data-a="aquimapa">Confirmar este ponto</button><div class="g2"><button data-a="acha">Buscar endereço</button><button data-a="estou">Estou no local</button></div><div id="f-res"></div><button data-a="centro">Basta o centro da cidade</button><details><summary class="mut">Colar coordenadas do Google Maps</summary><p style="margin:8px 0"><a class="b" id="f-ver" target="_blank" rel="noopener">Abrir no Google Maps</a></p><input id="f-xy" placeholder="-8.4189, -37.0539" aria-label="Coordenadas ou link do Maps" autocomplete="off"></details>`;ver();
-      mini?.remove();mini=L.map('mini',{zoomControl:true,attributionControl:false});azulejo().addTo(mini);const c0=tem(l)?l:aqui||{lat:-8.4,lng:-37.5};mini.setView([c0.lat,c0.lng],tem(l)?(l.rua?17:14):8);setTimeout(()=>mini&&V('mini')&&mini.invalidateSize(),60);
+      mini?.acaba();mini=novoMapa(V('mini'),true);const c0=tem(l)?l:aqui||{lat:-8.4,lng:-37.5};mini.ver(c0.lat,c0.lng,tem(l)?(l.rua?17:14):8);setTimeout(()=>mini&&V('mini')&&mini.mede(),60);
       V('f-xy').oninput=e=>{const g=coord(e.target.value);if(g)usa(g);else if(/goo\.gl|maps\.app/.test(e.target.value))avisa('Link curto não traz o ponto. Copie os números das coordenadas.')}}};
   const usa=g=>{pt={lat:+g.lat.toFixed(6),lng:+g.lng.toFixed(6)};centro=false;if(!V('f-cidade').value){const s=situa({...vazia(),...pt,ok:true});V('f-cidade').value=s.cidade;V('f-uf').value=s.uf}loc()};
   V('f-cep').addEventListener('input',async()=>{const c=V('f-cep').value.replace(/\D/g,'');if(c.length!==8)return;const z=await viaCep(c);if(!z||!V('f-cep')||V('f-cep').value.replace(/\D/g,'')!==c)return;p.cepi=z;
@@ -215,7 +220,7 @@ ${lugar?'':`<label class="ck"><input type="checkbox" id="f-prio"${p.prio?' check
   V('f-cidade').addEventListener('input',e=>{const k=norm(e.target.value),u=V('f-uf').value;V('cids').innerHTML=k.length>1?CID.filter(c=>c.k.startsWith(k)&&(!u||c.uf===u)).slice(0,10).map(c=>`<option value="${esc(c.nome)}">${c.uf}</option>`).join(''):'';if(!u){const c=cidade(e.target.value);if(c)V('f-uf').value=c.uf}if(centro){pt=null;centro=false;loc()}else ver()});
   loc()}
 
-function parada(id){const r=R(),p=acha(id);if(!p)return;S.sel=id;const i=r.ps.indexOf(p),w=zap(p),e=problemas(p,r),ab=p.st==='p';desenha();
+function parada(id){const r=R(),p=acha(id);if(!p)return;S.sel=id;if(p.gid&&!p.gok&&GM&&!tentou.has(p.id))hidrata([p]).then(()=>{if(p.gok&&dg.open&&S.sel===id&&V('pos'))parada(id)});const i=r.ps.indexOf(p),w=zap(p),e=problemas(p,r),ab=p.st==='p';desenha();
   janela(`${i+1}. ${titulo(p)}`,`<p>${esc(sub(p))}</p>${p.tel?`<p class="mut">Telefone ${esc(p.tel)}</p>`:''}${p.obs?`<p>${esc(p.obs)}</p>`:''}${ab&&e.length?`<div class="cx w">${e.map(x=>`<p>${esc(x)}</p>`).join('')}<button data-a="edita">Corrigir agora</button></div>`:''}
 <div class="g2">${lk(gmaps(p),'Google Maps','pri')}${lk(waze(p),'Waze')}${ab?'<button data-a="ok">Entregue</button><button data-a="nao">Não entregue</button>':'<button data-a="volta">Voltar para pendente</button>'}${w?lk(w,'WhatsApp'):''}<button data-a="edita">Editar</button></div>
 ${ab&&tem(p)?`<div class="cx"><p><b>Posição na rota</b><br>Você escolhe esta, o app reorganiza as outras.</p><div class="g2"><button data-a="pri">${p.fix==='p'?'É a primeira':'Fazer primeiro'}</button><button data-a="ult">${p.fix==='u'?'É a última':'Deixar por último'}</button></div><label>Ou escolha o número<select id="pos">${r.ps.map((x,j)=>x.st==='p'&&tem(x)?`<option value="${j+1}"${j===i?' selected':''}>${j+1}</option>`:'').join('')}</select></label>${p.fix?'<button data-a="solta">Deixar o app escolher</button>':''}</div>`:''}<button class="no" data-a="tira">${ic('lixo')}Remover parada</button>`,{
@@ -228,14 +233,14 @@ function marca(id,st,mot=''){const p=acha(id);if(!p)return;const fora=R().ps.fin
 function motivo(id){const M=['Ninguém em casa','Endereço errado','Endereço não encontrado','Recusou receber','Comércio fechado','Outro motivo'];janela('Por que não entregou?',M.map((m,i)=>`<button data-a="m" data-i="${i}">${m}</button>`).join(''),{m(b){fecha();marca(id,'f',M[b.dataset.i])}})}
 
 function rotas(){const l=vivas('rotas').sort((a,b)=>b.data.localeCompare(a.data)||b.upd-a.upd);
-  janela('Suas rotas',`<button class="pri" data-a="criar">Criar rota</button><div>${l.map(r=>`<div class="row"><button class="it" data-a="abre" data-i="${esc(r.id)}"><span><b>${esc(r.nome)}</b><small>${r.data.split('-').reverse().join('/')}, ${r.ps.filter(p=>p.st!=='p').length} de ${r.ps.length} feitas</small></span></button><button class="ic no" data-a="apaga" data-i="${esc(r.id)}" aria-label="Apagar ${esc(r.nome)}">${ic('lixo')}</button></div>`).join('')}</div><button data-a="locais">Endereços guardados</button><div class="g2"><button data-a="salvacopia">Salvar cópia</button><button data-a="abrecopia">Abrir cópia</button></div><p class="mut">As rotas ficam só neste aparelho. Salve uma cópia de vez em quando.</p>${l.some(r=>r.ex)?'':'<button data-a="exemplo">Ver um exemplo pronto</button>'}`,{
+  janela('Suas rotas',`<button class="pri" data-a="criar">Criar rota</button><div>${l.map(r=>`<div class="row"><button class="it" data-a="abre" data-i="${esc(r.id)}"><span><b>${esc(r.nome)}</b><small>${r.data.split('-').reverse().join('/')}, ${r.ps.filter(p=>p.st!=='p').length} de ${r.ps.length} feitas</small></span></button><button class="ic no" data-a="apaga" data-i="${esc(r.id)}" aria-label="Apagar ${esc(r.nome)}">${ic('lixo')}</button></div>`).join('')}</div><button data-a="locais">Endereços guardados</button><button data-a="chaveG">${GM?'Busca do Google: ligada':'Ligar busca do Google'}</button><div class="g2"><button data-a="salvacopia">Salvar cópia</button><button data-a="abrecopia">Abrir cópia</button></div><p class="mut">As rotas ficam só neste aparelho. Salve uma cópia de vez em quando. <a href="privacidade.html" style="color:var(--link)">Termos e privacidade</a></p>${l.some(r=>r.ex)?'':'<button data-a="exemplo">Ver um exemplo pronto</button>'}`,{
    abre(b){S.atual=b.dataset.i;S.sel=null;lset('rc.atual',S.atual);fecha();pinta(true)},
    apaga(b){const r=S.rotas[b.dataset.i];r.del=true;grava('rotas',r);pinta(true);rotas();avisa('Rota apagada',()=>{delete r.del;grava('rotas',r);pinta(true);if(dg.open)rotas()})}})}
 function locais(){const l=vivas('lugares').sort((a,b)=>titulo(a).localeCompare(titulo(b),'pt'));
   janela('Endereços guardados',`<input id="lq" placeholder="Buscar" aria-label="Buscar endereço guardado"><div id="lr"></div><button data-a="novolugar">Guardar um endereço novo</button>`,{edl(b){form(S.lugares[b.dataset.i],false,true)},novolugar(){form(vazia(),false,true)}});
   const f=()=>{const k=norm(V('lq').value);V('lr').innerHTML=l.filter(x=>norm(titulo(x)+' '+linha(x)).includes(k)).map(x=>`<button class="it" data-a="edl" data-i="${esc(x.id)}">${ic('pin')}<span><b>${esc(titulo(x))}</b><small>${esc(sub(x))}${x.ok?'':', local não confirmado'}</small></span></button>`).join('')||'<p class="mut">Nenhum endereço aqui ainda. Ao adicionar uma parada com nome ou rua, ela fica guardada.</p>'};V('lq').oninput=f;f()}
 
-function dadosRota(nv){TO.hidden=true;const r=nv?null:R(),b=r||{},a=vivas('rotas').sort((x,y)=>y.upd-x.upd)[0];let ini=r?r.ini:a&&!a.ex&&!a.ini?.gps?a.ini:null;
+function dadosRota(nv){TO.hidden=true;let ts,vs=0,sgs=[],sgq='';const r=nv?null:R(),b=r||{},a=vivas('rotas').sort((x,y)=>y.upd-x.upd)[0];let ini=r?r.ini:a&&!a.ex&&!a.ini?.gps?a.ini:null;
   const d=new Date,dia=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'][d.getDay()];
   janela(nv?'Criar rota':'Dados da rota',`<label>Nome da rota<input id="r-nome" value="${esc(r?b.nome:`${dia} ${p2(d.getDate())}/${p2(d.getMonth()+1)}`)}"></label>
 <label>De onde você sai<input id="r-ini" value="${esc(ini?.txt||'')}" placeholder="Cidade ou endereço guardado" autocomplete="off"></label><div id="r-sug"></div><button data-a="daqui" id="r-gps">${ic('gps')}Usar minha localização atual</button>
@@ -245,11 +250,12 @@ function dadosRota(nv){TO.hidden=true;const r=nv?null:R(),b=r||{},a=vivas('rotas
      navigator.geolocation.getCurrentPosition(g=>{if(!b.isConnected)return;volta();const c=g.coords,q={lat:+c.latitude.toFixed(6),lng:+c.longitude.toFixed(6)},l=CID.length?situa({...vazia(),...q,ok:true}):{cidade:'',uf:''},d=new Date;
        ini={...q,uf:l.uf,gps:true,txt:`${l.cidade?l.cidade+' - '+l.uf:'Minha localização'} (GPS ${p2(d.getDate())}/${p2(d.getMonth()+1)} às ${agora()})`};V('r-ini').value=ini.txt;V('r-sug').innerHTML='';if(c.accuracy>500)avisa(`Sinal fraco: a posição pode estar errada em até ${fkm(c.accuracy/1000)} km`)},
       e=>{if(!b.isConnected)return;volta();avisa(e.code===1?'Localização bloqueada. Permita a localização para este site no navegador.':'Não achei o GPS. Veja se a localização do celular está ligada e tente de novo.')},{enableHighAccuracy:true,maximumAge:10000,timeout:20000})},
+   async sg(b){const x=sgs[+b.dataset.i];try{await detalhaG(x)}catch{avisa('O Google não mandou esse endereço agora. Tente de novo.');return}if(!tem(x)||!V('r-ini'))return;vs++;clearTimeout(ts);ini={txt:x.tit,lat:x.lat,lng:x.lng,uf:x.uf,gid:x.gid,gq:sgq,gt:Date.now(),gok:true};V('r-ini').value=ini.txt;V('r-sug').innerHTML=''},
    si(x){vs++;clearTimeout(ts);ini={txt:x.dataset.t.trim(),lat:+x.dataset.y,lng:+x.dataset.x,uf:x.dataset.u};V('r-ini').value=ini.txt;V('r-sug').innerHTML=''},
    ok(){const t=V('r-ini').value.trim();if(!t)ini=null;else if(!ini||ini.txt!==t){const e=entende(t);if(!tem(e)){avisa('Não reconheci o ponto de saída. Escolha uma cidade da lista.');return}ini={txt:t,lat:e.lat,lng:e.lng,uf:e.uf}}
      const v={nome:V('r-nome').value.trim()||'Rota',data:V('r-data').value||hoje(),saida:V('r-saida').value||agora(),vel:b.vel||a?.vel||65,min:b.min??a?.min??8,volta:V('r-volta').checked,auto:V('r-auto').checked,ini};
      fecha();if(nv){nova(v.nome,v);pinta(true)}else{muda(r=>Object.assign(r,v),'',true);enq();desenha()}}});
-  let ts,vs=0;V('r-ini').oninput=e=>{const bruto=e.target.value.trim(),k=norm(bruto),u=ufPadrao(),n=++vs;clearTimeout(ts);if(k.length>2&&!coord(bruto)&&navigator.onLine)ts=setTimeout(async()=>{let l=[];try{l=await procura(bruto)}catch{}if(n!==vs||!V('r-sug'))return;V('r-sug').insertAdjacentHTML('beforeend',l.filter(tem).slice(0,5).map(x=>{const t=[x.tit,x.sub()].filter(Boolean).join(', ');return`<button class="it" data-a="si" data-t="${esc(t)}" data-u="${esc(x.uf)}" data-y="${x.lat}" data-x="${x.lng}">${ic('pin')}<span><b>${esc(x.tit)}</b><small>${esc(x.sub())}</small></span></button>`}).join(''))},400);V('r-sug').innerHTML=k.length<2?'':[...vivas('lugares').filter(l=>tem(l)&&norm(titulo(l)).includes(k)).slice(0,3).map(l=>[titulo(l),l.uf,l]),...CID.filter(c=>c.k.startsWith(k)).sort((x,y)=>(y.uf===u)-(x.uf===u)||x.k.length-y.k.length).slice(0,3).map(c=>[c.nome+' - '+c.uf,c.uf,c])].map(([t,u,c])=>`<button class="it" data-a="si" data-t="${esc(t)}" data-u="${esc(u)}" data-y="${c.lat}" data-x="${c.lng}">${ic('pin')}<b>${esc(t)}</b></button>`).join('')}}
+  V('r-ini').oninput=e=>{const bruto=e.target.value.trim(),k=norm(bruto),u=ufPadrao(),n=++vs;clearTimeout(ts);if(k.length>2&&!coord(bruto)&&navigator.onLine)ts=setTimeout(async()=>{let l=[];try{l=await procura(bruto)}catch{}if(n!==vs||!V('r-sug'))return;if(l[0]?.pred){sgs=l.slice(0,5);sgq=bruto;V('r-sug').insertAdjacentHTML('beforeend',sgs.map((x,i)=>`<button class="it" data-a="sg" data-i="${i}">${ic('pin')}<span><b>${esc(x.tit)}</b><small>${esc(x.sub())}</small></span></button>`).join('')+'<p translate="no" style="text-align:right;font-size:14px">Google Maps</p>');return}V('r-sug').insertAdjacentHTML('beforeend',l.filter(tem).slice(0,5).map(x=>{const t=[x.tit,x.sub()].filter(Boolean).join(', ');return`<button class="it" data-a="si" data-t="${esc(t)}" data-u="${esc(x.uf)}" data-y="${x.lat}" data-x="${x.lng}">${ic('pin')}<span><b>${esc(x.tit)}</b><small>${esc(x.sub())}</small></span></button>`}).join(''))},400);V('r-sug').innerHTML=k.length<2?'':[...vivas('lugares').filter(l=>tem(l)&&norm(titulo(l)).includes(k)).slice(0,3).map(l=>[titulo(l),l.uf,l]),...CID.filter(c=>c.k.startsWith(k)).sort((x,y)=>(y.uf===u)-(x.uf===u)||x.k.length-y.k.length).slice(0,3).map(c=>[c.nome+' - '+c.uf,c.uf,c])].map(([t,u,c])=>`<button class="it" data-a="si" data-t="${esc(t)}" data-u="${esc(u)}" data-y="${c.lat}" data-x="${c.lng}">${ic('pin')}<b>${esc(t)}</b></button>`).join('')}}
 
 function colar(){janela('Adicionar várias',`<p class="mut">Cole uma entrega por linha. Pode copiar direto de uma planilha ou do WhatsApp.</p><textarea id="l-t" rows="7" aria-label="Lista de entregas" placeholder="Maria Souza, Rua do Comércio 120, Arcoverde - PE&#10;Ouricuri - PE, 56200-000"></textarea><button class="pri" data-a="le">Conferir lista</button>`,{le(){const l=V('l-t').value.split('\n').map(s=>s.trim()).filter(Boolean);if(!l.length){avisa('Cole pelo menos uma linha.');return}revisa(l.map(entende))}});V('l-t').focus()}
 function revisa(ps){janela(ps.length===1?'1 parada encontrada':ps.length+' paradas encontradas',`<div>${ps.map((p,i)=>`<label class="ck row"><input type="checkbox" id="v-${i}" checked><span><b>${esc(titulo(p))}</b><br><span class="mut">${esc(sub(p))}</span>${problemas(p,null).map(x=>`<br><span style="color:var(--warn);font-size:15px">${esc(x)}</span>`).join('')}</span></label>`).join('')}</div><button class="pri" data-a="ok">Adicionar marcadas</button>`,{ok(){const s=ps.filter((_,i)=>V('v-'+i).checked);fecha();if(s.length)poe(s,s.length+' paradas adicionadas')}})}
@@ -259,7 +265,7 @@ function falar(){const R=window.SpeechRecognition||window.webkitSpeechRecognitio
   janela('Fale o endereço','<p id="fl" style="font-size:22px;min-height:60px">Ouvindo…</p><button data-a="para">Cancelar</button>',{para(){t='';f.abort();fecha()}});
   f.onresult=e=>{t=[...e.results].map(x=>x[0].transcript).join(' ');if(V('fl'))V('fl').textContent=t};f.onerror=e=>{if(e.error!=='aborted'){fecha();avisa(e.error==='not-allowed'?'Libere o microfone para este site no navegador.':'Não entendi. Tente de novo.')}};
   f.onend=()=>{if(t&&V('fl'))form(entende(t),true);else if(V('fl'))fecha()};f.start()}
-$('#copia').onchange=async e=>{const a=e.target.files[0];e.target.value='';if(!a)return;try{const j=JSON.parse(await a.text());if(j.app!=='rota-certa')throw 0;let n=0;for(const t of['rotas','lugares'])for(const o of Object.values(j[t]||{}))if(o&&/^[a-z0-9]+$/.test(o.id)&&(t==='lugares'||Array.isArray(o.ps)&&/^\d{4}-\d\d-\d\d$/.test(o.data))&&(o.upd||0)>(S[t][o.id]?.upd||0)){S[t][o.id]=o;n++}lset('rc.rotas',S.rotas);lset('rc.lugares',S.lugares);fecha();pinta(true);avisa(n+' itens recuperados da cópia')}catch{avisa('Esse arquivo não é uma cópia do Rota Certa.')}};
+$('#copia').onchange=async e=>{const a=e.target.files[0];e.target.value='';if(!a)return;try{const j=JSON.parse(await a.text());if(j.app!=='rota-certa')throw 0;let n=0;for(const t of['rotas','lugares'])for(const o of Object.values(j[t]||{}))if(o&&/^[a-z0-9]+$/.test(o.id)&&(t==='lugares'||Array.isArray(o.ps)&&/^\d{4}-\d\d-\d\d$/.test(o.data))&&(o.upd||0)>(S[t][o.id]?.upd||0)){S[t][o.id]=o;n++}arrumaTudo();cidadesG();lset('rc.rotas',S.rotas);lset('rc.lugares',S.lugares);fecha();pinta(true);avisa(n+' itens recuperados da cópia')}catch{avisa('Esse arquivo não é uma cópia do Rota Certa.')}};
 
 function menu(){const r=R(),pd=r.ps.filter(p=>p.st==='p').slice(0,10);let u='';if(pd.length>1){const x=p=>exato(p)?p.lat+','+p.lng:linha(p);u='https://www.google.com/maps/dir/?api=1&travelmode=driving&destination='+encodeURIComponent(x(pd.at(-1)))+'&waypoints='+encodeURIComponent(pd.slice(0,-1).map(x).join('|'))}
   janela(r.nome,`<button data-a="otimizar">Otimizar ordem</button><button data-a="inverte">Inverter ordem</button><button data-a="rota">Dados da rota e ponto de partida</button>${u?lk(u,`Próximas ${pd.length} paradas no Google Maps`):''}<button data-a="copia">Copiar rota em texto</button><button data-a="dupla">Duplicar rota para hoje</button><button data-a="locais">Endereços guardados</button><button class="no" data-a="limpa">Remover todas as paradas</button>`,{
@@ -271,10 +277,10 @@ function probs(){const r=R(),l=r.ps.filter(p=>p.st==='p'&&problemas(p,r).length)
 function exemplo(){const r=nova('Exemplo: Sertão',{ex:true,ini:{txt:'Recife - PE',lat:-8.0476,lng:-34.877,uf:'PE'},saida:'06:00'});
   r.ps=['Arcoverde - PE','Salgueiro - PE','Ouricuri - PE','Serra Talhada - PE','Floresta - PE','Custódia - PE','Cabrobó - PE','Pesqueira - PE'].map(entende);r.ps.forEach((p,i)=>{if(i%3){p.ok=p.centro=true}});reordena(r);querOrdem=r.id;grava('rotas',r);fecha();pinta(true)}
 
-const G={fecha,
-  salvacopia(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({app:'rota-certa',rotas:S.rotas,lugares:S.lugares})],{type:'application/json'}));a.download='rota-certa-'+hoje()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);avisa('Cópia salva nos downloads')},
+const G={fecha,chaveG,
+  salvacopia(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({app:'rota-certa',rotas:S.rotas,lugares:S.lugares},disco)],{type:'application/json'}));a.download='rota-certa-'+hoje()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);avisa('Cópia salva nos downloads')},
   abrecopia(){$('#copia').click()},criar(){dadosRota(true)},rota(){dadosRota(false)},rotas,locais,exemplo,probs,
-  livre(){form(entende(V('q').value),true)},dolugar(b){const l=S.lugares[b.dataset.i];form({...l,id:uid(),upd:undefined,vol:1,st:'p'},true)},
+  livre(){form(entende(V('q').value),true)},async dolugar(b){const l=S.lugares[b.dataset.i];if(l.gid&&!l.gok)await hidrata([l]);form({...l,id:uid(),upd:undefined,vol:1,st:'p'},true)},
   dacidade(b){const p=vazia();p.cidade=b.dataset.n;p.uf=b.dataset.u;situa(p);p.ok=p.centro=true;fecha();poe([p],p.cidade+' adicionada')},
   parada(b){parada(b.dataset.i)},entregue(b){marca(b.dataset.i,'e')},falhou(b){motivo(b.dataset.i)},
   otimizar(){fecha();const r=R(),a=calcula(r).falta;const c=JSON.parse(JSON.stringify(r));reordena(c);const d=a-calcula(c).falta;querOrdem=r.id;muda(r=>{r.ps=c.ps},d>1?`Ordem otimizada: ${fkm(d)} km a menos`:'Ordem otimizada');enq();desenha()},
@@ -288,7 +294,7 @@ const espera=ms=>new Promise(r=>setTimeout(r,ms));
 async function pega(u){const c=new AbortController,t=setTimeout(()=>c.abort(),15000);try{const r=await fetch(u,{signal:c.signal});if(!r.ok)throw Error(r.status);return await r.json()}finally{clearTimeout(t)}}
 let vezGeo=Promise.resolve();/* no máximo uma busca por segundo, regra do serviço */
 function nomi(q){const v=vezGeo.then(()=>pega('https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=br&limit=5&accept-language=pt-BR&'+q));vezGeo=v.catch(()=>{}).then(()=>espera(1100));return v}
-async function geo(p){const E=encodeURIComponent,cid=p.cidade&&cidade(p.cidade,p.uf),perto=l=>l.map(x=>({lat:+x.lat,lng:+x.lon,txt:x.display_name,tipo:x.addresstype})).filter(x=>tem(x)&&(!cid||hav(x,cid)<60));
+async function geo(p){if(GM)try{return await geoG(p)}catch{}const E=encodeURIComponent,cid=p.cidade&&cidade(p.cidade,p.uf),perto=l=>l.map(x=>({lat:+x.lat,lng:+x.lon,txt:x.display_name,tipo:x.addresstype})).filter(x=>tem(x)&&(!cid||hav(x,cid)<60));
   const rua=p.end.replace(/\b(n[º°o]?\.?|casa|apto?\.?|bloco)\s*(?=\d)/gi,'').replace(/,/g,' ').trim();let l=[];
   if(rua&&p.cidade)l=perto(await nomi(`street=${E(rua)}&city=${E(p.cidade)}&state=${E(p.uf)}`));
   if(!l.length)l=perto(await nomi('q='+E([rua,p.bairro,p.cidade,p.uf].filter(Boolean).join(', '))));
@@ -301,16 +307,18 @@ function achado(d){/* junta o resultado num formato só */
   x.cep=/^\d{5}-?\d{3}$/.test(x.cep)?x.cep.replace(/^(\d{5})-?/,'$1-'):'';
   x.sub=()=>[x.tipo,x.emp?[x.rua,x.num].filter(Boolean).join(', '):'',x.tit===x.bairro?'':x.bairro,x.cidade&&x.cidade+' - '+x.uf,x.cep&&'CEP '+x.cep].filter(Boolean).join(', ');return x}
 const memo=new Map;
-async function procura(t){const k=norm(t);if(memo.has(k))return memo.get(k);
-  const c=/^\D*(\d{5})-?(\d{3})\D*$/.exec(t);if(c&&!/[a-z]{3}/i.test(t.replace(/cep/i,''))){const z=await viaCep(c[1]+c[2]);return z?[achado({tit:z.rua||z.bairro||z.cidade,rua:z.rua,bairro:z.bairro,cidade:z.cidade,uf:z.uf,cep:z.cep})]:[]}
-  const r=R(),m=mapa.getCenter(),o=aqui||r?.ps.filter(tem).at(-1)||(tem(r?.ini)?r.ini:null)||m;
+async function procura(t){const k=norm(t);
+  const c=/^\D*(\d{5})-?(\d{3})\D*$/.exec(t);if(c&&!/[a-z]{3}/i.test(t.replace(/cep/i,''))){const z=await viaCep(c[1]+c[2]);fonte='';return z?[achado({tit:z.rua||z.bairro||z.cidade,rua:z.rua,bairro:z.bairro,cidade:z.cidade,uf:z.uf,cep:z.cep})]:[]}
+  if(GM)try{return await procuraG(t)}catch(e){console.warn('Google:',e?.message)}
+  fonte='o';if(memo.has(k))return memo.get(k);
+  const r=R(),m=mapa?.centro()||{lat:-8.5,lng:-37.5},o=aqui||r?.ps.filter(tem).at(-1)||(tem(r?.ini)?r.ini:null)||m;
   const j=await pega('https://photon.komoot.io/api/?limit=10&zoom=11&location_bias_scale=0.1&bbox=-74,-34,-34,6&lat='+o.lat.toFixed(2)+'&lon='+o.lng.toFixed(2)+'&q='+encodeURIComponent(t));
   const v=new Set,l=[];for(const f of j.features||[]){const p=f.properties||{},g=f.geometry?.coordinates;if(p.countrycode!=='BR'||!g||/^(state|country|county|city)$/.test(p.type||''))continue;
     const via=p.osm_key==='highway'||p.type==='street',lug=p.osm_key==='place'&&p.osm_value!=='house'||/^(district|locality)$/.test(p.type||''),emp=!via&&!lug&&!!p.name,rua=via?p.name||p.street||'':p.street||'';
     const x=achado({lat:+g[1],lng:+g[0],tit:p.name||[rua,p.housenumber].filter(Boolean).join(', '),rua,num:via?'':p.housenumber||'',bairro:lug?p.name:p.district||p.locality||'',cidade:p.city||p.county||'',uf:NUF[norm(p.state)]||'',cep:String(p.postcode||''),tipo:emp?TIPO[p.osm_value]||'':'',emp});
     const q=norm(x.tit+x.rua+x.num+x.bairro+x.cidade);if(!x.tit||!tem(x)||v.has(q))continue;v.add(q);l.push(x)}
   const s=l.slice(0,7);if(memo.size>80)memo.clear();memo.set(k,s);return s}
-async function procuraMais(t){const r=R(),o=aqui||r?.ps.filter(tem).at(-1)||(tem(r?.ini)?r.ini:null),E=encodeURIComponent;let l=o?await nomi('addressdetails=1&bounded=1&viewbox='+[o.lng-.4,o.lat+.4,o.lng+.4,o.lat-.4].map(n=>n.toFixed(2)).join(',')+'&q='+E(t)):[];if(!l.length)l=await nomi('addressdetails=1&q='+E(t));
+async function procuraMais(t){fonte='o';const r=R(),o=aqui||r?.ps.filter(tem).at(-1)||(tem(r?.ini)?r.ini:null),E=encodeURIComponent;let l=o?await nomi('addressdetails=1&bounded=1&viewbox='+[o.lng-.4,o.lat+.4,o.lng+.4,o.lat-.4].map(n=>n.toFixed(2)).join(',')+'&q='+E(t)):[];if(!l.length)l=await nomi('addressdetails=1&q='+E(t));
   return l.map(y=>{const a=y.address||{},via=y.category==='highway',lug=y.category==='place'&&y.type!=='house'||y.category==='boundary',emp=!via&&!lug&&!!y.name,rua=a.road||'';return achado({lat:+y.lat,lng:+y.lon,tit:y.name||[rua,a.house_number].filter(Boolean).join(', ')||String(y.display_name).split(',')[0],rua,num:via?'':a.house_number||'',bairro:a.suburb||a.neighbourhood||a.quarter||'',cidade:a.city||a.town||a.municipality||a.village||'',uf:NUF[norm(a.state)]||'',cep:a.postcode||'',tipo:emp?TIPO[y.type]||'':'',emp})}).filter(tem)}
 const semCep=new Map;/* completa o CEP pela rua, quando só há um possível */
 async function achaCep(x){if(!x.rua||norm(x.rua).length<4||!x.cidade||!x.uf)return false;const k=[x.uf,x.cidade,x.rua].join('/');let l=semCep.get(k);if(!l){try{const j=await pega('https://viacep.com.br/ws/'+[x.uf,x.cidade,x.rua.replace(/[./]/g,' ').trim()].map(encodeURIComponent).join('/')+'/json/');l=Array.isArray(j)?j:[]}catch{return false}semCep.set(k,l)}
@@ -318,7 +326,7 @@ async function achaCep(x){if(!x.rua||norm(x.rua).length<4||!x.cidade||!x.uf)retu
 const ceps=new Map;async function viaCep(c){if(ceps.has(c))return ceps.get(c);try{const j=await pega('https://viacep.com.br/ws/'+c+'/json/');const z=j.erro?null:{cep:c,rua:j.logradouro||'',bairro:j.bairro||'',cidade:j.localidade||'',uf:j.uf||''};ceps.set(c,z);return z}catch{return null}}
 async function buscaTodos(){const r0=R(),l=r0.ps.filter(p=>p.st==='p'&&p.end&&!p.ok&&p.rua?.k!==ke(p)).map(p=>({...p}));let para=false,n=0;const ach=new Map;
   janela('Buscando no mapa','<p id="bt"></p><button data-a="para">Parar</button>',{para(){para=true;fecha()}});
-  for(let i=0;i<l.length&&!para&&dg.open;i++){const p=l[i];if(V('bt'))V('bt').textContent=`Endereço ${i+1} de ${l.length}`;const o={};try{const c=String(p.cep).replace(/\D/g,'');if(c.length===8)o.cepi=await viaCep(c);const g=(await geo(p)).filter(x=>!/^(city|town|municipality|state|county)$/.test(x.tipo||''))[0];if(g){o.rua={lat:g.lat,lng:g.lng,k:ke(p)};n++}}catch{}ach.set(p.id,[ke(p),o])}
+  for(let i=0;i<l.length&&!para&&dg.open;i++){const p=l[i];if(V('bt'))V('bt').textContent=`Endereço ${i+1} de ${l.length}`;const o={};try{const c=String(p.cep).replace(/\D/g,'');if(c.length===8)o.cepi=await viaCep(c);const g=(await geo(p)).filter(x=>!/^(city|town|municipality|state|county)$/.test(x.tipo||''))[0];if(g){o.rua={lat:g.lat,lng:g.lng,k:ke(p),gt:g.gt};n++}}catch{}ach.set(p.id,[ke(p),o])}
   if(R()?.id!==r0.id)return;muda(r=>{for(const p of r.ps){const a=ach.get(p.id);if(!a||a[0]!==ke(p)||p.ok)continue;if(a[1].cepi)p.cepi=a[1].cepi;if(a[1].rua){p.rua=a[1].rua;situa(p)}}},`${n} de ${l.length} achados. Confirme cada ponto no mapa`,true);if(V('bt'))probs();enq()}
 
 /* distâncias reais: tabela para decidir a ordem, depois o traçado */
@@ -337,36 +345,76 @@ async function real(){if(ocup){denovo=true;return}const r=R();if(!r||!pronto||Da
   }catch{falhou=Date.now()+30000;setTimeout(agenda,31000)}finally{ocup=false;if(denovo){denovo=false;agenda()}}}
 addEventListener('online',()=>{falhou=0;agenda()});
 
-/* ---------- mapa com ruas ---------- */
-const azulejo=()=>L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'});
-const mapa=L.map('cv',{zoomControl:false}).setView([-8.5,-37.5],6);mapa.attributionControl.setPrefix('');azulejo().addTo(mapa);const camada=L.layerGroup().addTo(mapa);let linhas=null,eu=null,raio=null;
-const icone=(c,w,h,html='',a=[w/2,h/2])=>L.divIcon({className:c,html,iconSize:[w,h],iconAnchor:a});
-function desenha(){const r=R();camada.clearLayers();if(!r)return;const feitas=r.ps.filter(p=>p.st!=='p'&&tem(p)),pd=r.ps.filter(p=>p.st==='p'&&tem(p)),ini=tem(r.ini)?r.ini:null;
+/* ---------- Google (só com a chave da pessoa, guardada neste aparelho) ---------- */
+let GM=null,erroG='',tokG=null,fonte='';
+function carregaG(k){return new Promise((ok,nao)=>{const t=setTimeout(()=>nao(Error('tempo')),15000);window.__gm=()=>{clearTimeout(t);ok()};window.gm_authFailure=()=>{erroG='O Google recusou a chave. Confira se copiou inteira.';GM=null;avisa(erroG)};
+  const s=document.createElement('script');s.async=true;s.onerror=()=>{clearTimeout(t);nao(Error('rede'))};s.src='https://maps.googleapis.com/maps/api/js?key='+encodeURIComponent(k)+'&v=weekly&loading=async&libraries=places&language=pt-BR&region=BR&callback=__gm';document.head.append(s)})}
+const FG=['formattedAddress','addressComponents','location'];
+function partesG(pl){const c=pl.addressComponents||[],a=(...t)=>{for(const x of t){const y=c.find(z=>z.types.includes(x));if(y)return y}return{}},l=pl.location,o={rua:a('route').longText||'',num:a('street_number').longText||'',bairro:a('sublocality_level_1','sublocality','neighborhood').longText||'',cidade:a('administrative_area_level_2','locality').longText||'',uf:a('administrative_area_level_1').shortText||'',cep:a('postal_code').longText||''};
+  if(l){o.lat=+l.lat().toFixed(6);o.lng=+l.lng().toFixed(6)}return o}
+async function procuraG(t){const{AutocompleteSuggestion:A,AutocompleteSessionToken:K}=await google.maps.importLibrary('places');tokG??=new K;const r=R(),c=mapa?.centro(),o=aqui||r?.ps.filter(tem).at(-1)||(tem(r?.ini)?r.ini:null)||c;
+  const q={input:t,language:'pt-BR',region:'br',includedRegionCodes:['br'],sessionToken:tokG};if(o)q.locationBias={center:{lat:o.lat,lng:o.lng},radius:50000};
+  const{suggestions:s}=await A.fetchAutocompleteSuggestions(q);fonte='g';
+  return s.map(x=>x.placePrediction).filter(Boolean).map(p=>{const y=p.types||[],s=p.secondaryText?.text||p.secondaryText?.toString()||'';return{pred:p,gid:p.placeId,tit:p.mainText?.text||p.mainText?.toString()||p.text.toString(),sub:()=>s.replace(/, Brasil$/,''),cid:y.includes('locality')||y.includes('administrative_area_level_2'),via:y.includes('route')||y.some(z=>/sublocality|neighborhood|postal_code|political/.test(z)),emp:y.some(z=>/establishment|point_of_interest/.test(z)),rua:'',num:'',bairro:'',cidade:'',uf:'',cep:''}})}
+async function detalhaG(x){const pl=x.pred.toPlace();await pl.fetchFields({fields:FG});tokG=null;const a=partesG(pl);Object.assign(x,a);const c=x.cidade&&cidade(x.cidade,x.uf);if(c)x.cidade=c.nome;if(x.via&&!x.rua&&!x.bairro)x.bairro=x.tit;return x}
+async function geoG(p){const t=[p.end,p.bairro,p.cidade,p.uf].filter(Boolean).join(', '),l=await procuraG(t);if(!l.length)return[];const x=await detalhaG(l[0]),c=p.cidade&&cidade(p.cidade,p.uf);return tem(x)&&(!c||hav(x,c)<60)?[{lat:x.lat,lng:x.lng,gt:Date.now(),txt:[x.tit,x.sub()].filter(Boolean).join(', '),tipo:x.cid?'city':''}]:[]}
+/* o aparelho guarda só o código do lugar; o texto é consultado de novo ao abrir */
+const tentou=new Set;let hid=false;
+async function hidrata(l){if(!GM||hid||!navigator.onLine)return;l=l.filter(p=>p?.gid&&!p.gok&&!tentou.has(p.id||p.gid));if(!l.length)return;hid=true;
+  try{const{Place}=await google.maps.importLibrary('places');for(const p of l){tentou.add(p.id||p.gid);try{const pl=new Place({id:p.gid});await pl.fetchFields({fields:['displayName',...FG]});const a=partesG(pl);if(!tem(a))continue;Object.assign(p,{lat:a.lat,lng:a.lng,gt:Date.now(),uf:a.uf,gok:true});if('txt'in p)p.txt=pl.displayName;else{Object.assign(p,{end:[a.rua,a.num].filter(Boolean).join(', '),bairro:a.bairro,cidade:cidade(a.cidade,a.uf)?.nome||a.cidade,cep:a.cep,ok:true,gn:pl.displayName});if(!p.nome&&p.gemp)p.nome=p.gn}}catch{}}}
+  finally{hid=false}lset('rc.rotas',S.rotas);lset('rc.lugares',S.lugares);if(!dg.open||!dg.querySelector('input'))pinta()}
+function chaveG(){const k=lget('rc.gkey');janela('Busca do Google',`<p>${erroG?`<span style="color:var(--bad)">${esc(erroG)}</span>`:GM?'Ligada. As sugestões e o mapa são do Google.':'Cole a chave que você criou no Google. Ela fica guardada só neste aparelho.'}</p><label>Chave<input id="gk" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${k?'Chave já salva':'Cole aqui'}"></label><button class="pri" data-a="ok">${k?'Trocar chave':'Salvar e ligar'}</button>${k?'<button class="no" data-a="tira">Desligar e apagar a chave</button>':''}<p class="mut">Não mande a chave para ninguém. Com a chave de demonstração, ao passar do limite do dia a busca do Google para até o dia seguinte.</p>`,{
+  ok(){const v=V('gk').value.trim();if(!/^[\w-]{30,60}$/.test(v)){avisa('Essa chave parece incompleta. Copie de novo.');return}lset('rc.gkey',v);location.reload()},
+  tira(){try{localStorage.removeItem('rc.gkey')}catch{}location.reload()}})}
+
+/* ---------- mapa com ruas: OpenStreetMap ou Google, com as mesmas funções ---------- */
+const escuro=()=>matchMedia('(prefers-color-scheme:dark)').matches;
+function mapaL(el,mini){const m=L.map(el,{zoomControl:!!mini}).setView([-8.5,-37.5],6);m.attributionControl.setPrefix('');L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'}).addTo(m);const g=L.layerGroup().addTo(m);
+  return{google:false,ver(a,b,z){m.setView([a,b],z??m.getZoom())},centro:()=>m.getCenter(),zoom:()=>m.getZoom(),mede(){m.invalidateSize()},arrasta(f){m.on('dragstart',f)},limpa(){g.clearLayers()},acaba(){m.remove()},
+    cabe(q){m.fitBounds(q,{paddingTopLeft:[36,52],paddingBottomRight:[70,26],maxZoom:16,animate:false})},
+    linha(q,c,w,o,tr){L.polyline(q,{color:c,weight:w,opacity:o,dashArray:tr?'2 9':null,interactive:false}).addTo(g)},
+    ponto(a,b,o){const k=L.marker([a,b],{icon:L.divIcon({className:o.c,html:o.html||'',iconSize:[o.w,o.h],iconAnchor:o.a||[o.w/2,o.h/2]}),interactive:!!o.clica,zIndexOffset:o.z||0,title:o.t||'',alt:o.t||''});if(o.clica)k.on('click',o.clica);k.addTo(o.fixo?m:g);return{move(x,y){k.setLatLng([x,y])},tira(){k.remove()}}},
+    circulo(a,b,r){const k=L.circle([a,b],{radius:r,color:'#1a73e8',weight:1,fillOpacity:.12,interactive:false}).addTo(m);return{move(x,y,r){k.setLatLng([x,y]).setRadius(r)},tira(){k.remove()}}}}}
+let caixaMini=null,Alfinete=null;
+function mapaG(el,mini){const g=google.maps;let d,m;if(mini&&caixaMini){[d,m]=caixaMini;el.append(d)}else{d=document.createElement('div');d.style.cssText='width:100%;height:100%';el.append(d);m=new g.Map(d,{center:{lat:-8.5,lng:-37.5},zoom:6,disableDefaultUI:true,zoomControl:!!mini,clickableIcons:false,gestureHandling:'greedy',colorScheme:escuro()?'DARK':'LIGHT'});if(mini)caixaMini=[d,m]}
+  Alfinete??=class extends g.OverlayView{constructor(a,b,o){super();this.p=new g.LatLng(a,b);this.o=o;const e=this.e=document.createElement(o.clica?'button':'div');e.className=o.c+' alf';e.innerHTML=o.html||'';e.style.cssText=`position:absolute;width:${o.w}px;height:${o.h}px;min-height:0;padding:0;z-index:${1000+(o.z||0)}`;if(o.t){e.title=o.t;e.setAttribute('aria-label',o.t)}if(o.clica){e.addEventListener('click',o.clica);g.OverlayView.preventMapHitsAndGesturesFrom(e)}}
+    onAdd(){this.getPanes().overlayMouseTarget.append(this.e)}draw(){const q=this.getProjection()?.fromLatLngToDivPixel(this.p),a=this.o.a||[this.o.w/2,this.o.h/2];if(q){this.e.style.left=q.x-a[0]+'px';this.e.style.top=q.y-a[1]+'px'}}onRemove(){this.e.remove()}move(a,b){this.p=new g.LatLng(a,b);this.draw()}tira(){this.setMap(null)}};
+  let l=[];const pt=q=>q.map(c=>({lat:c[0],lng:c[1]}));
+  return{google:true,ver(a,b,z){m.setCenter({lat:a,lng:b});if(z!=null)m.setZoom(z)},centro(){const c=m.getCenter();return{lat:c.lat(),lng:c.lng()}},zoom:()=>m.getZoom(),mede(){},arrasta(f){m.addListener('dragstart',f)},limpa(){for(const x of l)x.setMap(null);l=[]},acaba(){d.remove()},
+    cabe(q){if(q.every(c=>c[0]===q[0][0]&&c[1]===q[0][1])){m.setCenter(pt(q)[0]);m.setZoom(16);return}const b=new g.LatLngBounds;pt(q).forEach(c=>b.extend(c));m.setOptions({maxZoom:16});m.fitBounds(b,{left:36,top:52,right:70,bottom:26});g.event.addListenerOnce(m,'idle',()=>m.setOptions({maxZoom:null}))},
+    linha(q,c,w,o,tr){l.push(new g.Polyline({map:m,path:pt(q),clickable:false,strokeColor:c,strokeWeight:w,strokeOpacity:tr?0:o,icons:tr?[{icon:{path:'M 0,-1 0,1',strokeColor:c,strokeOpacity:1,scale:w/2},offset:'0',repeat:'12px'}]:[]}))},
+    ponto(a,b,o){const k=new Alfinete(a,b,o);k.setMap(m);if(!o.fixo)l.push(k);return k},
+    circulo(a,b,r){const k=new g.Circle({map:m,center:{lat:a,lng:b},radius:r,strokeColor:'#1a73e8',strokeWeight:1,fillColor:'#1a73e8',fillOpacity:.12,clickable:false});return{move(x,y,r){k.setCenter({lat:x,lng:y});k.setRadius(r)},tira(){k.setMap(null)}}}}}
+const novoMapa=(el,mini)=>GM?mapaG(el,mini):mapaL(el,mini);
+let mapa=null,linhas=null,eu=null,raio=null;
+function desenha(){const r=R();if(!mapa)return;mapa.limpa();if(!r)return;const pode=p=>tem(p)&&(mapa.google||!p.gid),feitas=r.ps.filter(p=>p.st!=='p'&&pode(p)),pd=r.ps.filter(p=>p.st==='p'&&pode(p)),ini=pode(r.ini||{})?r.ini:null;
   const liga=l=>{const o=[];for(let i=1;i<l.length;i++)o.push(...(pronto?tracado(l[i-1],l[i]):[[l[i-1].lng,l[i-1].lat],[l[i].lng,l[i].lat]]).map(c=>[c[1],c[0]]));return o};
-  const f=liga([ini,...feitas].filter(Boolean));if(f.length&&feitas.length)L.polyline(f,{color:'#69736e',weight:4,opacity:.8,interactive:false}).addTo(camada);
+  const f=liga([ini,...feitas].filter(Boolean));if(f.length&&feitas.length)mapa.linha(f,'#69736e',4,.8);
   const q=[daqui(r)||feitas.at(-1)||ini,...pd,r.volta?ini:null].filter(Boolean),ch=r.id+q.filter((p,i,a)=>!i||kp(p)!==kp(a[i-1])).map(kp).join(';'),ok=tracoReal?.ch===ch,tr=ok?tracoReal.tr:liga(q);
-  if(tr.length&&pd.length){L.polyline(tr,{color:'#fff',weight:8,opacity:.9,interactive:false}).addTo(camada);L.polyline(tr,{color:'#00774b',weight:5,dashArray:ok?null:'2 9',interactive:false}).addTo(camada)}
-  if(ini)L.marker([ini.lat,ini.lng],{icon:icone('casa',18,18),interactive:false}).addTo(camada);const at=r.ps.find(p=>p.st==='p'),usa=new Map;
-  r.ps.forEach((p,i)=>{if(!tem(p))return;const k=p.lat.toFixed(4)+p.lng.toFixed(4),n=usa.get(k)||0;usa.set(k,n+1);const c='pino '+(p.st==='e'?'e':p.st==='f'?'f':p===at?'at':'')+(p.id===S.sel?' s':'');
-    L.marker([p.lat,p.lng],{icon:icone(c,34,30,(i+1)+(p.st==='p'&&!p.ok?'<i></i>':''),[17-n*26,36]),zIndexOffset:p===at?1000:p.st==='p'?500-i:0,title:titulo(p),alt:`Parada ${i+1}`}).on('click',()=>parada(p.id)).addTo(camada)})}
-function enq(){const r=R(),q=r?[r.ini,daqui(r),...r.ps].filter(tem):[];mapa.invalidateSize();if(q.length)mapa.fitBounds(q.map(p=>[p.lat,p.lng]),{paddingTopLeft:[36,52],paddingBottomRight:[70,26],maxZoom:16,animate:false});else if(aqui)mapa.setView([aqui.lat,aqui.lng],14)}
-const rz=new ResizeObserver(()=>mapa.invalidateSize());rz.observe($('#cv'));
+  if(tr.length&&pd.length){mapa.linha(tr,'#fff',8,.9);mapa.linha(tr,'#00774b',5,1,!ok)}
+  if(ini)mapa.ponto(ini.lat,ini.lng,{c:'casa',w:18,h:18});const at=r.ps.find(p=>p.st==='p'),usa=new Map;
+  r.ps.forEach((p,i)=>{if(!pode(p))return;const k=p.lat.toFixed(4)+p.lng.toFixed(4),n=usa.get(k)||0;usa.set(k,n+1);const c='pino '+(p.st==='e'?'e':p.st==='f'?'f':p===at?'at':'')+(p.id===S.sel?' s':'');
+    mapa.ponto(p.lat,p.lng,{c,w:34,h:30,html:(i+1)+(p.st==='p'&&!p.ok?'<i></i>':''),a:[17-n*26,36],z:p===at?1000:p.st==='p'?500-i:0,t:`Parada ${i+1}, ${titulo(p)}`,clica:()=>parada(p.id)})})}
+function enq(){if(!mapa)return;const r=R(),q=r?[r.ini,daqui(r),...r.ps].filter(p=>tem(p)&&(mapa.google||!p.gid)):[];mapa.mede();if(q.length)mapa.cabe(q.map(p=>[p.lat,p.lng]));else if(aqui)mapa.ver(aqui.lat,aqui.lng,14)}
+const rz=new ResizeObserver(()=>mapa?.mede());rz.observe($('#cv'));
+async function abreMapa(){const k=lget('rc.gkey');if(k){try{await carregaG(k);if(!erroG)GM=google.maps}catch{erroG=navigator.onLine?'O Google não respondeu. Verifique a internet e abra o app de novo.':''}if(erroG)avisa(erroG+' Usando o mapa gratuito.')}
+  mapa=novoMapa($('#cv'));mapa.arrasta(()=>segue=false);pinta(true)}
 $('#fit').onclick=()=>{segue=false;enq()};$('#ampl').onclick=()=>{$('#app').classList.toggle('big');setTimeout(enq,60)};
 
 /* ---------- GPS ---------- */
 let semGps=0,vigia=null,segue=false,trava=null,primeiro=true;
 async function acorda(){try{if(vigia!==null&&document.visibilityState==='visible')trava=await navigator.wakeLock?.request('screen')}catch{}}
-document.addEventListener('visibilitychange',acorda);mapa.on('dragstart',()=>segue=false);
+document.addEventListener('visibilitychange',acorda);
 function ligaGps(centra){if(!navigator.geolocation){avisa('Este navegador não tem GPS.');return}segue=centra;primeiro=true;acorda();$('#gps').classList.add('on');
   vigia=navigator.geolocation.watchPosition(g=>{const c=g.coords,n={lat:c.latitude,lng:c.longitude,t:Date.now()};lset('rc.gps',true);
-    if(!eu){eu=L.marker([n.lat,n.lng],{icon:icone('eu',20,20),interactive:false,zIndexOffset:2000}).addTo(mapa);raio=L.circle([n.lat,n.lng],{radius:c.accuracy,color:'#1a73e8',weight:1,fillOpacity:.12,interactive:false}).addTo(mapa)}eu.setLatLng([n.lat,n.lng]);raio.setLatLng([n.lat,n.lng]).setRadius(c.accuracy);
-    if(segue)mapa.setView([n.lat,n.lng],Math.max(mapa.getZoom(),primeiro?15:0));
+    if(mapa){if(!eu){raio=mapa.circulo(n.lat,n.lng,c.accuracy);eu=mapa.ponto(n.lat,n.lng,{c:'eu',w:20,h:20,z:2000,fixo:true})}eu.move(n.lat,n.lng);raio.move(n.lat,n.lng,c.accuracy);eu.u=n;
+      if(segue)mapa.ver(n.lat,n.lng,Math.max(mapa.zoom(),primeiro?15:0))}
     if(c.accuracy>1500){primeiro=false;return}
     if(!aqui||n.t-aqui.t>6e5||(hav(aqui,n)>.15&&n.t-aqui.t>20000)){const nova=!aqui,r=R();aqui=n;if(nova&&r&&r.auto!==false&&daqui(r)&&!r.ini&&pronto){reordena(r);querOrdem=r.id;grava('rotas',r)}pinta()}else if(n.t-aqui.t>3e5)aqui.t=n.t;primeiro=false},
    e=>{if(e.code===1){desligaGps();lset('rc.gps',false);avisa('Localização bloqueada. Toque no cadeado ao lado do endereço do site e permita.')}else if(Date.now()-semGps>18e4){semGps=Date.now();avisa('Sem sinal de GPS agora. Continuo tentando.')}},{enableHighAccuracy:true,maximumAge:5000,timeout:30000})}
-function desligaGps(){if(vigia!==null)navigator.geolocation.clearWatch(vigia);vigia=null;aqui=null;segue=false;eu?.remove();raio?.remove();eu=raio=null;trava?.release?.().catch(()=>{});trava=null;$('#gps').classList.remove('on');pinta()}
-$('#gps').onclick=()=>{if(vigia===null)ligaGps(true);else if(!segue&&eu){segue=true;mapa.setView(eu.getLatLng(),Math.max(15,mapa.getZoom()))}else{lset('rc.gps',false);desligaGps();avisa('GPS desligado')}};
+function desligaGps(){if(vigia!==null)navigator.geolocation.clearWatch(vigia);vigia=null;aqui=null;segue=false;eu?.tira();raio?.tira();eu=raio=null;trava?.release?.().catch(()=>{});trava=null;$('#gps').classList.remove('on');pinta()}
+$('#gps').onclick=()=>{if(vigia===null)ligaGps(true);else if(!segue&&eu){segue=true;mapa.ver(eu.u.lat,eu.u.lng,Math.max(15,mapa.zoom()))}else{lset('rc.gps',false);desligaGps();avisa('GPS desligado')}};
 const tema=()=>{const t=document.documentElement;t.toggleAttribute('data-esc',matchMedia('(prefers-color-scheme:dark)').matches)};matchMedia('(prefers-color-scheme:dark)').addEventListener('change',tema);tema();
-pinta();carrega();if(lget('rc.gps'))ligaGps(false);navigator.storage?.persist?.().catch(()=>{});
+pinta();carrega();abreMapa();if(lget('rc.gps'))ligaGps(false);navigator.storage?.persist?.().catch(()=>{});
 if('serviceWorker'in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
