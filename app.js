@@ -145,7 +145,7 @@ function pinta(enquadra){const r=R(),c=$('#conteudo');$('#nome span').textConten
 
 /* ---------- janelas ---------- */
 const dg=$('#dg');let acoes={};
-function janela(t,h,ac={}){mini?.remove();mini=null;acoes=ac;dg.innerHTML=`<div class="hd"><h2>${esc(t)}</h2><button class="ic" data-a="fecha" aria-label="Fechar">${ic('x')}</button></div><div class="bd">${h}</div>`;if(!dg.open)dg.showModal();if(!TO.hidden)dg.append(TO);dg.scrollTop=0}
+function janela(t,h,ac={}){dg.classList.remove('alto');mini?.remove();mini=null;acoes=ac;dg.innerHTML=`<div class="hd"><h2>${esc(t)}</h2><button class="ic" data-a="fecha" aria-label="Fechar">${ic('x')}</button></div><div class="bd">${h}</div>`;if(!dg.open)dg.showModal();if(!TO.hidden)dg.append(TO);dg.scrollTop=0}
 const fecha=()=>{if(dg.open)dg.close()};
 dg.addEventListener('close',()=>{mini?.remove();mini=null;if(dg.contains(TO))document.body.append(TO)});
 dg.addEventListener('click',e=>{if(e.target===dg)fecha()});
@@ -153,17 +153,29 @@ const V=id=>dg.querySelector('#'+id);
 const acha=id=>R()?.ps.find(p=>p.id===id);
 const opUF=u=>'<option value="">UF</option>'+UFS.map(x=>`<option${x===u?' selected':''}>${x}</option>`).join('');
 
-function adicionar(){janela('Adicionar parada',`<input id="q" placeholder="Cidade, endereço ou cliente" autocomplete="off" enterkeyhint="done" aria-label="Buscar"><div id="qr"></div>`);
-  const f=()=>{const t=V('q').value.trim(),k=norm(t);let h='';const lg=vivas('lugares').filter(l=>!k||norm(titulo(l)+' '+linha(l)).includes(k)).sort((a,b)=>b.upd-a.upd).slice(0,6);
-    if(t)h+=`<button class="it" data-a="livre">${ic('plus')}<span><b>Usar “${esc(t)}”</b><small>Abrir para conferir os dados</small></span></button>`;
-    h+=lg.map(l=>`<button class="it" data-a="dolugar" data-i="${esc(l.id)}">${ic('pin')}<span><b>${esc(titulo(l))}</b><small>${esc(sub(l))}</small></span></button>`).join('');
-    if(k.length>1){const u=ufPadrao(),a=CID.filter(c=>c.k.startsWith(k)).sort((x,y)=>(y.uf===u)-(x.uf===u)||x.k.length-y.k.length).slice(0,8);h+=a.map(c=>`<button class="it" data-a="dacidade" data-n="${esc(c.nome)}" data-u="${c.uf}">${ic('pin')}<span><b>${esc(c.nome)}</b><small>${c.uf}, centro da cidade</small></span></button>`).join('')}
-    V('qr').innerHTML=h||'<p class="mut">Os endereços que você guardar aparecem aqui.</p>'};
-  V('q').oninput=f;V('q').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(V('q').value.trim())form(entende(V('q').value),true)}};f();V('q').focus()}
+function adicionar(){TO.hidden=true;janela('Adicionar parada',`<input id="q" type="search" placeholder="Empresa, rua, CEP ou cidade" autocomplete="off" enterkeyhint="search" aria-label="Buscar"><div id="qr"></div><div id="qw" aria-live="polite"></div><div id="ql"></div>`,{
+    web(b){escolhe(web[+b.dataset.i],V('q').value)},
+    async mais(){const t=V('q').value.trim(),b=V('qw');b.innerHTML='<p class="mut">Procurando…</p>';try{web=await procuraMais(t)}catch{web=[]}if(V('q')?.value.trim()===t)mostraWeb(true)}});
+  dg.classList.add('alto');let web=[],tp,vez=0;
+  const mostraWeb=fim=>{V('qw').innerHTML=web.map((x,i)=>`<button class="it" data-a="web" data-i="${i}">${ic('pin')}<span><b>${esc(x.tit)}</b><small>${esc(x.sub())}</small></span></button>`).join('')||(fim?'<p class="mut" style="padding:8px 0">Não encontrei no mapa gratuito. Procure no Google Maps, copie as coordenadas e cole aqui.</p>':'')};
+  const f=()=>{const t=V('q').value.trim(),k=norm(t),n=++vez;clearTimeout(tp);web=[];
+    const lg=vivas('lugares').filter(l=>!k||norm(titulo(l)+' '+linha(l)).includes(k)).sort((a,b)=>b.upd-a.upd).slice(0,k?3:8);let h=lg.map(l=>`<button class="it" data-a="dolugar" data-i="${esc(l.id)}">${ic('casa')}<span><b>${esc(titulo(l))}</b><small>${esc(sub(l))}</small></span></button>`).join('');
+    if(k.length>1){const u=ufPadrao();h+=CID.filter(c=>c.k.startsWith(k)).sort((x,y)=>(y.uf===u)-(x.uf===u)||x.k.length-y.k.length).slice(0,3).map(c=>`<button class="it" data-a="dacidade" data-n="${esc(c.nome)}" data-u="${c.uf}">${ic('pin')}<span><b>${esc(c.nome)}</b><small>${c.uf}, centro da cidade</small></span></button>`).join('')}
+    V('qr').innerHTML=h||(t?'':'<p class="mut">Digite o nome da empresa ou o endereço. Os que você guardar aparecem aqui.</p>');
+    const g=coord(t),busca=k.length>2&&!g;V('qw').innerHTML=busca?`<p class="mut" style="padding:8px 0">${navigator.onLine?'Procurando…':'Sem internet para pesquisar.'}</p>`:'';
+    V('ql').innerHTML=t?`<button class="it" data-a="livre">${ic('plus')}<span><b>Usar “${esc(t)}”</b><small>Preencher os dados eu mesmo</small></span></button>${busca?`<div class="g2" style="margin-top:12px"><button data-a="mais">Procurar melhor</button>${lk('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(t),'Ver no Google')}</div>`:''}`:'';
+    if(busca&&navigator.onLine)tp=setTimeout(async()=>{let l=null;try{l=await procura(t)}catch{}if(n!==vez||!V('qw'))return;if(!l){V('qw').innerHTML='<p class="mut" style="padding:8px 0">A busca não respondeu. Toque em Procurar melhor.</p>';return}web=l;mostraWeb(true);
+      for(const x of l.slice(0,4)){if(x.cep&&!/000$/.test(x.cep))continue;await espera(250);if(n!==vez||!V('qw'))return;if(await achaCep(x)&&n===vez&&V('qw')){const e=V('qw').querySelector(`[data-i="${l.indexOf(x)}"] small`);if(e)e.textContent=x.sub()}}},400)};
+  V('q').oninput=f;V('q').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(coord(V('q').value))form(entende(V('q').value),true);else V('q').blur()}};f();V('q').focus()}
+async function escolhe(x,q){const p=vazia(),num=/(?:^|[\s,])(\d{1,5})(?=$|[\s,])/.exec(String(q).replace(/\b\d{5}-?\d{3}\b/g,'').replace(/^\s*\d+/,''));
+  Object.assign(p,{nome:x.emp?x.tit:'',end:x.rua+(x.num?', '+x.num:x.rua&&num&&!norm(x.rua).split(' ').includes(num[1])&&!x.emp?', '+num[1]:''),bairro:x.bairro,cidade:x.cidade,uf:x.uf,cep:x.cep});
+  if(!tem(x)){form(situa(p),true);return}
+  if(x.emp||x.num){Object.assign(p,{lat:x.lat,lng:x.lng,ok:true});const g=vivas('lugares').find(y=>norm(y.nome)===norm(p.nome)&&mesmoEnd(y,p)),{st,hr,motivo,prio,vol,...l}=p;grava('lugares',{...l,tel:g?.tel||'',obs:g?.obs||'',id:g?.id||uid(),upd:g?.upd||0});p.tel=g?.tel||'';p.obs=g?.obs||'';fecha();poe([p],titulo(p)+' adicionada');return}
+  p.rua={lat:x.lat,lng:x.lng,k:ke(p)};form(situa(p),true)}
 function poe(ps,msg){muda(r=>{r.ps.push(...ps)},msg,true);enq();desenha()}
 
 let mini=null;
-function form(p0,novo,lugar){const p={...vazia(),...p0};let pt=tem(p)&&p.ok?{lat:p.lat,lng:p.lng}:null,centro=!!p.centro;
+function form(p0,novo,lugar){TO.hidden=true;const p={...vazia(),...p0};let pt=tem(p)&&p.ok?{lat:p.lat,lng:p.lng}:null,centro=!!p.centro;
   janela(lugar?'Endereço guardado':novo?'Conferir parada':'Editar parada',`<label>Cliente ou nome<input id="f-nome" value="${esc(p.nome)}" autocomplete="off"></label><label>Rua e número<input id="f-end" value="${esc(p.end)}" autocomplete="off"></label>
 <div class="g2"><label>Bairro<input id="f-bairro" value="${esc(p.bairro)}"></label><label>CEP<input id="f-cep" value="${esc(p.cep)}" inputmode="numeric"></label></div>
 <div class="g31"><label>Cidade<input id="f-cidade" list="cids" value="${esc(p.cidade)}" autocomplete="off"></label><label>Estado<select id="f-uf">${opUF(p.uf)}</select></label></div><datalist id="cids"></datalist>
@@ -223,22 +235,21 @@ function locais(){const l=vivas('lugares').sort((a,b)=>titulo(a).localeCompare(t
   janela('Endereços guardados',`<input id="lq" placeholder="Buscar" aria-label="Buscar endereço guardado"><div id="lr"></div><button data-a="novolugar">Guardar um endereço novo</button>`,{edl(b){form(S.lugares[b.dataset.i],false,true)},novolugar(){form(vazia(),false,true)}});
   const f=()=>{const k=norm(V('lq').value);V('lr').innerHTML=l.filter(x=>norm(titulo(x)+' '+linha(x)).includes(k)).map(x=>`<button class="it" data-a="edl" data-i="${esc(x.id)}">${ic('pin')}<span><b>${esc(titulo(x))}</b><small>${esc(sub(x))}${x.ok?'':', local não confirmado'}</small></span></button>`).join('')||'<p class="mut">Nenhum endereço aqui ainda. Ao adicionar uma parada com nome ou rua, ela fica guardada.</p>'};V('lq').oninput=f;f()}
 
-function dadosRota(nv){const r=nv?null:R(),b=r||{},a=vivas('rotas').sort((x,y)=>y.upd-x.upd)[0];let ini=r?r.ini:a&&!a.ex&&!a.ini?.gps?a.ini:null;
+function dadosRota(nv){TO.hidden=true;const r=nv?null:R(),b=r||{},a=vivas('rotas').sort((x,y)=>y.upd-x.upd)[0];let ini=r?r.ini:a&&!a.ex&&!a.ini?.gps?a.ini:null;
   const d=new Date,dia=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'][d.getDay()];
   janela(nv?'Criar rota':'Dados da rota',`<label>Nome da rota<input id="r-nome" value="${esc(r?b.nome:`${dia} ${p2(d.getDate())}/${p2(d.getMonth()+1)}`)}"></label>
 <label>De onde você sai<input id="r-ini" value="${esc(ini?.txt||'')}" placeholder="Cidade ou endereço guardado" autocomplete="off"></label><div id="r-sug"></div><button data-a="daqui" id="r-gps">${ic('gps')}Usar minha localização atual</button>
 <div class="g2"><label>Dia<input id="r-data" type="date" value="${esc(b.data||hoje())}"></label><label>Hora de saída<input id="r-saida" type="time" value="${esc(b.saida||agora())}"></label></div>
-<div class="g2"><label>Velocidade na estrada (km/h)<input id="r-vel" type="number" min="20" max="120" value="${esc(b.vel||a?.vel||65)}"></label><label>Minutos por parada<input id="r-min" type="number" min="0" max="240" value="${esc(b.min??a?.min??8)}"></label></div>
 <label class="ck"><input type="checkbox" id="r-volta"${b.volta?' checked':''}>Voltar ao ponto de partida no fim</label><label class="ck"><input type="checkbox" id="r-auto"${b.auto===false?'':' checked'}>Reorganizar sozinho quando eu mudar as paradas</label><button class="pri" data-a="ok">${nv?'Criar rota':'Salvar'}</button>`,{
    daqui(b){if(!navigator.geolocation){avisa('Este navegador não tem GPS.');return}const volta=()=>{b.disabled=false;b.innerHTML=ic('gps')+'Usar minha localização atual'};b.disabled=true;b.textContent='Procurando sua localização…';
      navigator.geolocation.getCurrentPosition(g=>{if(!b.isConnected)return;volta();const c=g.coords,q={lat:+c.latitude.toFixed(6),lng:+c.longitude.toFixed(6)},l=CID.length?situa({...vazia(),...q,ok:true}):{cidade:'',uf:''},d=new Date;
        ini={...q,uf:l.uf,gps:true,txt:`${l.cidade?l.cidade+' - '+l.uf:'Minha localização'} (GPS ${p2(d.getDate())}/${p2(d.getMonth()+1)} às ${agora()})`};V('r-ini').value=ini.txt;V('r-sug').innerHTML='';if(c.accuracy>500)avisa(`Sinal fraco: a posição pode estar errada em até ${fkm(c.accuracy/1000)} km`)},
       e=>{if(!b.isConnected)return;volta();avisa(e.code===1?'Localização bloqueada. Permita a localização para este site no navegador.':'Não achei o GPS. Veja se a localização do celular está ligada e tente de novo.')},{enableHighAccuracy:true,maximumAge:10000,timeout:20000})},
-   si(x){ini={txt:x.dataset.t,lat:+x.dataset.y,lng:+x.dataset.x,uf:x.dataset.u};V('r-ini').value=ini.txt;V('r-sug').innerHTML=''},
+   si(x){vs++;clearTimeout(ts);ini={txt:x.dataset.t.trim(),lat:+x.dataset.y,lng:+x.dataset.x,uf:x.dataset.u};V('r-ini').value=ini.txt;V('r-sug').innerHTML=''},
    ok(){const t=V('r-ini').value.trim();if(!t)ini=null;else if(!ini||ini.txt!==t){const e=entende(t);if(!tem(e)){avisa('Não reconheci o ponto de saída. Escolha uma cidade da lista.');return}ini={txt:t,lat:e.lat,lng:e.lng,uf:e.uf}}
-     const v={nome:V('r-nome').value.trim()||'Rota',data:V('r-data').value||hoje(),saida:V('r-saida').value||agora(),vel:Math.min(120,Math.max(20,+V('r-vel').value||65)),min:Math.max(0,+V('r-min').value||0),volta:V('r-volta').checked,auto:V('r-auto').checked,ini};
+     const v={nome:V('r-nome').value.trim()||'Rota',data:V('r-data').value||hoje(),saida:V('r-saida').value||agora(),vel:b.vel||a?.vel||65,min:b.min??a?.min??8,volta:V('r-volta').checked,auto:V('r-auto').checked,ini};
      fecha();if(nv){nova(v.nome,v);pinta(true)}else{muda(r=>Object.assign(r,v),'',true);enq();desenha()}}});
-  V('r-ini').oninput=e=>{const k=norm(e.target.value),u=ufPadrao();V('r-sug').innerHTML=k.length<2?'':[...vivas('lugares').filter(l=>tem(l)&&norm(titulo(l)).includes(k)).slice(0,3).map(l=>[titulo(l),l.uf,l]),...CID.filter(c=>c.k.startsWith(k)).sort((x,y)=>(y.uf===u)-(x.uf===u)||x.k.length-y.k.length).slice(0,5).map(c=>[c.nome+' - '+c.uf,c.uf,c])].map(([t,u,c])=>`<button class="it" data-a="si" data-t="${esc(t)}" data-u="${esc(u)}" data-y="${c.lat}" data-x="${c.lng}">${ic('pin')}<b>${esc(t)}</b></button>`).join('')}}
+  let ts,vs=0;V('r-ini').oninput=e=>{const bruto=e.target.value.trim(),k=norm(bruto),u=ufPadrao(),n=++vs;clearTimeout(ts);if(k.length>2&&!coord(bruto)&&navigator.onLine)ts=setTimeout(async()=>{let l=[];try{l=await procura(bruto)}catch{}if(n!==vs||!V('r-sug'))return;V('r-sug').insertAdjacentHTML('beforeend',l.filter(tem).slice(0,5).map(x=>{const t=[x.tit,x.sub()].filter(Boolean).join(', ');return`<button class="it" data-a="si" data-t="${esc(t)}" data-u="${esc(x.uf)}" data-y="${x.lat}" data-x="${x.lng}">${ic('pin')}<span><b>${esc(x.tit)}</b><small>${esc(x.sub())}</small></span></button>`}).join(''))},400);V('r-sug').innerHTML=k.length<2?'':[...vivas('lugares').filter(l=>tem(l)&&norm(titulo(l)).includes(k)).slice(0,3).map(l=>[titulo(l),l.uf,l]),...CID.filter(c=>c.k.startsWith(k)).sort((x,y)=>(y.uf===u)-(x.uf===u)||x.k.length-y.k.length).slice(0,3).map(c=>[c.nome+' - '+c.uf,c.uf,c])].map(([t,u,c])=>`<button class="it" data-a="si" data-t="${esc(t)}" data-u="${esc(u)}" data-y="${c.lat}" data-x="${c.lng}">${ic('pin')}<b>${esc(t)}</b></button>`).join('')}}
 
 function colar(){janela('Adicionar várias',`<p class="mut">Cole uma entrega por linha. Pode copiar direto de uma planilha ou do WhatsApp.</p><textarea id="l-t" rows="7" aria-label="Lista de entregas" placeholder="Maria Souza, Rua do Comércio 120, Arcoverde - PE&#10;Ouricuri - PE, 56200-000"></textarea><button class="pri" data-a="le">Conferir lista</button>`,{le(){const l=V('l-t').value.split('\n').map(s=>s.trim()).filter(Boolean);if(!l.length){avisa('Cole pelo menos uma linha.');return}revisa(l.map(entende))}});V('l-t').focus()}
 function revisa(ps){janela(ps.length===1?'1 parada encontrada':ps.length+' paradas encontradas',`<div>${ps.map((p,i)=>`<label class="ck row"><input type="checkbox" id="v-${i}" checked><span><b>${esc(titulo(p))}</b><br><span class="mut">${esc(sub(p))}</span>${problemas(p,null).map(x=>`<br><span style="color:var(--warn);font-size:15px">${esc(x)}</span>`).join('')}</span></label>`).join('')}</div><button class="pri" data-a="ok">Adicionar marcadas</button>`,{ok(){const s=ps.filter((_,i)=>V('v-'+i).checked);fecha();if(s.length)poe(s,s.length+' paradas adicionadas')}})}
@@ -282,6 +293,28 @@ async function geo(p){const E=encodeURIComponent,cid=p.cidade&&cidade(p.cidade,p
   if(rua&&p.cidade)l=perto(await nomi(`street=${E(rua)}&city=${E(p.cidade)}&state=${E(p.uf)}`));
   if(!l.length)l=perto(await nomi('q='+E([rua,p.bairro,p.cidade,p.uf].filter(Boolean).join(', '))));
   if(!l.length&&rua&&p.bairro&&p.cidade)l=perto(await nomi('q='+E([p.bairro,p.cidade,p.uf].join(', '))));return l}
+const NUF={acre:'AC',alagoas:'AL',amazonas:'AM',amapa:'AP',bahia:'BA',ceara:'CE','distrito federal':'DF','espirito santo':'ES',goias:'GO',maranhao:'MA','minas gerais':'MG','mato grosso do sul':'MS','mato grosso':'MT',para:'PA',paraiba:'PB',pernambuco:'PE',piaui:'PI',parana:'PR','rio de janeiro':'RJ','rio grande do norte':'RN',rondonia:'RO',roraima:'RR','rio grande do sul':'RS','santa catarina':'SC',sergipe:'SE','sao paulo':'SP',tocantins:'TO'};
+const TIPO={supermarket:'Supermercado',pharmacy:'Farmácia',fuel:'Posto de combustível',restaurant:'Restaurante',fast_food:'Lanchonete',bank:'Banco',school:'Escola',hospital:'Hospital',clinic:'Clínica',hotel:'Hotel',bakery:'Padaria',place_of_worship:'Igreja',car_repair:'Oficina',clothes:'Loja de roupas',mall:'Shopping',marketplace:'Mercado'};
+function achado(d){/* junta o resultado num formato só */
+  const x={tit:'',rua:'',num:'',bairro:'',cidade:'',uf:'',cep:'',tipo:'',emp:false,...d};
+  if(tem(x)&&CID.length&&!(x.cidade&&cidade(x.cidade,x.uf))){const c=CID.reduce((b,y)=>{const q=hav(y,x);return q<b[0]?[q,y]:b},[1e9,null])[1];if(!x.bairro)x.bairro=x.cidade;x.cidade=c.nome;x.uf=c.uf}
+  x.cep=/^\d{5}-?\d{3}$/.test(x.cep)?x.cep.replace(/^(\d{5})-?/,'$1-'):'';
+  x.sub=()=>[x.tipo,x.emp?[x.rua,x.num].filter(Boolean).join(', '):'',x.tit===x.bairro?'':x.bairro,x.cidade&&x.cidade+' - '+x.uf,x.cep&&'CEP '+x.cep].filter(Boolean).join(', ');return x}
+const memo=new Map;
+async function procura(t){const k=norm(t);if(memo.has(k))return memo.get(k);
+  const c=/^\D*(\d{5})-?(\d{3})\D*$/.exec(t);if(c&&!/[a-z]{3}/i.test(t.replace(/cep/i,''))){const z=await viaCep(c[1]+c[2]);return z?[achado({tit:z.rua||z.bairro||z.cidade,rua:z.rua,bairro:z.bairro,cidade:z.cidade,uf:z.uf,cep:z.cep})]:[]}
+  const r=R(),m=mapa.getCenter(),o=aqui||r?.ps.filter(tem).at(-1)||(tem(r?.ini)?r.ini:null)||m;
+  const j=await pega('https://photon.komoot.io/api/?limit=10&zoom=11&location_bias_scale=0.1&bbox=-74,-34,-34,6&lat='+o.lat.toFixed(2)+'&lon='+o.lng.toFixed(2)+'&q='+encodeURIComponent(t));
+  const v=new Set,l=[];for(const f of j.features||[]){const p=f.properties||{},g=f.geometry?.coordinates;if(p.countrycode!=='BR'||!g||/^(state|country|county|city)$/.test(p.type||''))continue;
+    const via=p.osm_key==='highway'||p.type==='street',lug=p.osm_key==='place'&&p.osm_value!=='house'||/^(district|locality)$/.test(p.type||''),emp=!via&&!lug&&!!p.name,rua=via?p.name||p.street||'':p.street||'';
+    const x=achado({lat:+g[1],lng:+g[0],tit:p.name||[rua,p.housenumber].filter(Boolean).join(', '),rua,num:via?'':p.housenumber||'',bairro:lug?p.name:p.district||p.locality||'',cidade:p.city||p.county||'',uf:NUF[norm(p.state)]||'',cep:String(p.postcode||''),tipo:emp?TIPO[p.osm_value]||'':'',emp});
+    const q=norm(x.tit+x.rua+x.num+x.bairro+x.cidade);if(!x.tit||!tem(x)||v.has(q))continue;v.add(q);l.push(x)}
+  const s=l.slice(0,7);if(memo.size>80)memo.clear();memo.set(k,s);return s}
+async function procuraMais(t){const r=R(),o=aqui||r?.ps.filter(tem).at(-1)||(tem(r?.ini)?r.ini:null),E=encodeURIComponent;let l=o?await nomi('addressdetails=1&bounded=1&viewbox='+[o.lng-.4,o.lat+.4,o.lng+.4,o.lat-.4].map(n=>n.toFixed(2)).join(',')+'&q='+E(t)):[];if(!l.length)l=await nomi('addressdetails=1&q='+E(t));
+  return l.map(y=>{const a=y.address||{},via=y.category==='highway',lug=y.category==='place'&&y.type!=='house'||y.category==='boundary',emp=!via&&!lug&&!!y.name,rua=a.road||'';return achado({lat:+y.lat,lng:+y.lon,tit:y.name||[rua,a.house_number].filter(Boolean).join(', ')||String(y.display_name).split(',')[0],rua,num:via?'':a.house_number||'',bairro:a.suburb||a.neighbourhood||a.quarter||'',cidade:a.city||a.town||a.municipality||a.village||'',uf:NUF[norm(a.state)]||'',cep:a.postcode||'',tipo:emp?TIPO[y.type]||'':'',emp})}).filter(tem)}
+const semCep=new Map;/* completa o CEP pela rua, quando só há um possível */
+async function achaCep(x){if(!x.rua||norm(x.rua).length<4||!x.cidade||!x.uf)return false;const k=[x.uf,x.cidade,x.rua].join('/');let l=semCep.get(k);if(!l){try{const j=await pega('https://viacep.com.br/ws/'+[x.uf,x.cidade,x.rua.replace(/[./]/g,' ').trim()].map(encodeURIComponent).join('/')+'/json/');l=Array.isArray(j)?j:[]}catch{return false}semCep.set(k,l)}
+  l=l.filter(z=>norm(z.logradouro)===norm(x.rua));const b=l.filter(z=>norm(z.bairro)===norm(x.bairro)),s=new Set((b.length?b:l).map(z=>z.cep));if(s.size!==1)return false;x.cep=[...s][0];return true}
 const ceps=new Map;async function viaCep(c){if(ceps.has(c))return ceps.get(c);try{const j=await pega('https://viacep.com.br/ws/'+c+'/json/');const z=j.erro?null:{cep:c,rua:j.logradouro||'',bairro:j.bairro||'',cidade:j.localidade||'',uf:j.uf||''};ceps.set(c,z);return z}catch{return null}}
 async function buscaTodos(){const r0=R(),l=r0.ps.filter(p=>p.st==='p'&&p.end&&!p.ok&&p.rua?.k!==ke(p)).map(p=>({...p}));let para=false,n=0;const ach=new Map;
   janela('Buscando no mapa','<p id="bt"></p><button data-a="para">Parar</button>',{para(){para=true;fecha()}});
