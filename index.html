@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Rota Certa</title>
+<meta name="description" content="Roteirizador de entregas com GPS, mapa e conferência de endereços.">
+<meta name="theme-color" content="#00643f"><meta name="mobile-web-app-capable" content="yes"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icone-192.png"><link rel="apple-touch-icon" href="icone-192.png"><link rel="stylesheet" href="leaflet.css">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#14181a);--ink:light-dark(#15201b,#eef3ef);--mut:light-dark(#56635c,#a3b0a9);--line:light-dark(#d9dfdb,#323b38);--soft:light-dark(#f1f3f1,#1f2627);--sign:light-dark(#00643f,#00553a);--link:light-dark(#00643f,#6fd3a5);--warn:light-dark(#a44a00,#ffb067);--warnbg:light-dark(#fff0dc,#3a2815);--yel:#ffd21f;--bad:light-dark(#b3261e,#ff9b92);--land:light-dark(#f7f5ee,#1b2122);--sea:light-dark(#b9d9e6,#10262f);--road:light-dark(#d3c9ad,#3d4746);--uf:light-dark(#a3a493,#56625f);--town:light-dark(#54584e,#a9b3ad);--rt:light-dark(#00774b,#3ccf90)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Overpass,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+button,a.b{font-family:inherit;font-size:16px;font-weight:600;line-height:1.2;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px 14px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;text-align:center}
+button.pri,a.pri{background:var(--sign);border-color:var(--sign);color:#fff}button.no{color:var(--bad)}button.ic{padding:0;width:44px;flex:none}
+:focus-visible{outline:3px solid var(--yel);outline-offset:1px;box-shadow:0 0 0 1px #000}
+svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+h1,h2,h3,p{margin:0}[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+#app{height:100%;display:grid;grid-template:minmax(180px,38%) minmax(0,1fr)/minmax(0,1fr)}
+#app.big{grid-template-rows:minmax(0,1fr) 150px}
+#mapa{position:relative;background:var(--sea);overflow:hidden}
+#cv{position:absolute;inset:0;background:var(--land);z-index:0;font:inherit}#mapa>:not(#cv){z-index:2}
+:root[data-esc] .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.9) contrast(.88)}.leaflet-container{font-family:inherit}.leaflet-control-attribution{font-size:11px}
+.pino{display:grid;place-items:center;background:#00643f;color:#fff;border:2px solid #fff;border-radius:9px;font:800 16px/1 Overpass,sans-serif;box-shadow:0 1px 4px #0007}.pino::after{content:"";position:absolute;top:100%;left:50%;margin-left:-6px;border:6px solid transparent;border-top-color:#fff;border-bottom:0}.pino.at{background:#ffd21f;color:#15201b}.pino.e{background:#69736e}.pino.f{background:#b3261e}.pino.s{outline:3px solid #15201b}.pino i{position:absolute;right:-8px;top:-8px;width:14px;height:14px;border-radius:50%;background:#f08a00;border:2px solid #fff}
+.eu{border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 2px #1a73e855,0 1px 5px #0008}.casa{border-radius:50%;background:#fff;border:5px solid #15201b}
+#gps.on{background:#1a73e8;color:#fff;border-color:#1a73e8}#mini{height:240px;border-radius:10px;overflow:hidden;z-index:0;border:1px solid var(--line)}
+#ctl{position:absolute;right:12px;bottom:12px;display:grid;gap:8px}#ctl button,#zoom{box-shadow:0 1px 5px #0004}
+#cred{position:absolute;left:8px;bottom:8px;font-size:13px;line-height:1.2;color:var(--town);background:var(--land);padding:4px 8px;border-radius:6px}
+#painel{overflow:auto;border-top:1px solid var(--line);overscroll-behavior:contain;background:var(--bg)}
+#topo{display:flex;gap:8px;align-items:center;padding:10px 16px 0}
+#topo h1{flex:1}#nome{border:0;padding:4px 0;font-size:24px;font-weight:800;line-height:1.1;text-align:left;justify-content:flex-start;background:none;max-width:100%}#nome span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#res{padding:0 16px 10px;color:var(--mut)}
+#add{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;padding:0 16px 12px}#add button:first-child{justify-content:flex-start;background:var(--soft)}
+#conteudo{padding:0 16px 96px}
+@media(min-width:820px){#app,#app.big{grid-template:minmax(0,1fr)/410px minmax(0,1fr)}#mapa{order:2}#painel{border:0;border-right:1px solid var(--line)}#ampl{display:none}}
+</style>
+<main id="app">
+<section id="mapa" aria-label="Mapa da rota"><div id="cv"></div><span id="cred" hidden></span>
+<div id="ctl"><button class="ic" id="gps" aria-label="Mostrar onde estou"><svg class="i"><use href="#i-gps"/></svg></button><button class="ic" id="fit" aria-label="Ver a rota inteira"><svg class="i"><use href="#i-fit"/></svg></button><button class="ic" id="ampl" aria-label="Aumentar ou diminuir o mapa"><svg class="i"><use href="#i-ampl"/></svg></button></div></section>
+<section id="painel">
+<div id="topo"><h1><button id="nome"><span>Rota Certa</span><svg class="i"><use href="#i-down"/></svg></button></h1><button class="ic" id="menu" aria-label="Opções da rota"><svg class="i"><use href="#i-menu"/></svg></button></div>
+<p id="res"></p>
+<div id="add"><button id="nova"><svg class="i"><use href="#i-plus"/></svg>Adicionar</button><button id="leitor"><svg class="i"><use href="#i-mic"/></svg>Falar</button><button id="lista">Lista</button></div>
+<div id="conteudo"></div>
+</section></main>
+<style>
+.placa{background:var(--sign);color:#fff;border-radius:14px;padding:5px;margin-bottom:14px}.placa>div{border:2.5px solid #fff;border-radius:10px;padding:14px}
+.placa .l{display:flex;justify-content:space-between;gap:12px;align-items:baseline}.placa h2{font-size:30px;font-weight:800;line-height:1.05;overflow-wrap:anywhere}.placa .km{font-size:24px;font-weight:800;white-space:nowrap}.placa p{margin-top:4px}
+.placa .a{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}.placa .a>*{border-color:#fff8;background:transparent;color:#fff}.placa .a>.go{background:var(--yel);border-color:var(--yel);color:#15201b;font-weight:800}.placa .a>.ok{background:#fff;border-color:#fff;color:#00553a}
+.av{width:100%;background:var(--warnbg);color:var(--warn);border:0;justify-content:space-between;margin-bottom:12px;text-align:left}
+ol.p{list-style:none;margin:0;padding:0}ol.p li{display:grid;grid-template-columns:58px minmax(0,1fr);position:relative}
+ol.p li::before{content:"";position:absolute;left:28px;top:0;bottom:0;width:3px;background:var(--line)}ol.p li:last-child::before{bottom:auto;height:20px}ol.p li:first-child::before{top:20px}
+.n{position:relative;text-align:center;padding-top:12px;font-size:14px;color:var(--mut)}.n b{display:block;width:34px;margin:0 auto 2px;border-radius:8px;background:var(--bg);border:2px solid var(--rt);color:var(--link);font-size:16px;line-height:28px}.n span{background:var(--bg);display:block}
+li.f .n b{background:var(--line);border-color:var(--line);color:var(--mut)}li.x .n b{background:var(--bad);border-color:var(--bad);color:var(--bg)}li.at .n b{background:var(--yel);border-color:var(--yel);color:#15201b}
+button.c{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:12px 0;font-weight:400;background:none;line-height:1.35}.c b{font-size:18px;font-weight:600}.c small{display:block;font-size:15px;color:var(--mut)}.c .w{color:var(--warn)}li.f .c b{text-decoration:line-through;color:var(--mut)}
+.vz{padding:8px 0 20px}.vz h2{font-size:28px;font-weight:800;line-height:1.1;margin-bottom:8px}.vz p{color:var(--mut);margin-bottom:16px}.col{display:grid;gap:8px}
+#fim{width:100%;margin-top:18px}
+dialog{border:0;padding:0;background:var(--bg);color:var(--ink);width:min(540px,100%);max-width:100%;max-height:92%;margin:auto auto 0;border-radius:18px 18px 0 0;overflow:auto;overscroll-behavior:contain}dialog::backdrop{background:#0008}@media(min-width:820px){dialog{margin:auto;border-radius:16px}}
+.hd{display:flex;align-items:center;gap:8px;padding:12px 16px;position:sticky;top:0;background:var(--bg);z-index:2}.hd h2{flex:1;font-size:22px;line-height:1.15;font-weight:800;overflow-wrap:anywhere}.bd{padding:4px 16px 24px;display:grid;gap:12px}
+label{display:grid;gap:4px;font-size:14px;font-weight:600;color:var(--mut)}input,select,textarea{font:400 16px/1.3 Overpass,sans-serif;width:100%;min-height:46px;border:1px solid var(--line);border-radius:10px;background:var(--soft);color:var(--ink);padding:10px 12px}textarea{min-height:90px}
+label.ck{grid-template-columns:24px 1fr;align-items:center;gap:10px;min-height:44px;font-size:16px;font-weight:400;color:var(--ink)}.ck input{width:22px;min-height:22px;height:22px;accent-color:var(--sign)}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.g31{display:grid;grid-template-columns:minmax(0,1fr) 84px;gap:10px}
+.cx{background:var(--soft);border-radius:12px;padding:12px;display:grid;gap:10px}.cx.w{background:var(--warnbg)}.cx p{font-size:15px}.mut{color:var(--mut);font-size:15px}
+button.it{width:100%;justify-content:flex-start;text-align:left;font-weight:400;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:10px 0;gap:12px;background:none}.it small{display:block;color:var(--mut);font-size:14px}.it b{font-weight:600}
+.row{display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--line)}.row .it{border:0;flex:1}
+#toast{position:fixed;left:16px;right:16px;bottom:16px;margin:auto;max-width:480px;background:#15201b;color:#fff;border-radius:12px;padding:8px 8px 8px 16px;display:flex;gap:10px;align-items:center;z-index:9;min-height:56px;border:1px solid #fff3}#toast span{flex:1}#toast button{background:none;color:var(--yel);border:0}
+</style>
+<dialog id="dg"></dialog><div id="toast" role="status" hidden></div>
+<input type="file" id="copia" accept=".json,application/json" hidden>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol><symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+<symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 10h8M8 14h5"/></symbol><symbol id="i-fit" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H16a3 3 0 0 0 0-6H8a3 3 0 0 1 0-6h7.5"/></symbol><symbol id="i-ampl" viewBox="0 0 24 24"><path d="m8 9 4-4 4 4M8 15l4 4 4-4M12 5v14"/></symbol><symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11a7 7 0 0 0-14 0c0 4.800 7 11 7 11z"/><circle cx="12" cy="10" r="2.500"/></symbol><symbol id="i-gps" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.500"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></symbol><symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol><symbol id="i-lixo" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+</defs></svg>
+<script src="leaflet.js"></script><script src="app.js"></script>
+</body></html>
